@@ -28,19 +28,20 @@ async function identify(f,w,box,run){
  c.getContext('2d').drawImage(im,x*im.width,y*im.height,a*im.width,b*im.height,0,0,width,height);return c
  }
  let thumb=crop(0,0,1,1,112,156),top=crop(0,0,1,.12,1000,168),strip=crop(.16,.025,.62,.071,620,100),bottom=crop(.035,.93,.27,.045,900,140)
- im.close?.();box.append(thumb)
+ let wide=crop(.135,0,.545,.068,750,135);im.close?.();box.append(thumb)
  let norm=s=>s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'')
  await w.setParameters({tessedit_pageseg_mode:'11'})
  let name=norm((await w.recognize(top)).data.text)
  await w.setParameters({tessedit_pageseg_mode:'7'})
  name+=' '+norm((await w.recognize(strip)).data.text)
+ name+=' '+norm((await w.recognize(wide)).data.text)
  let n=(await w.recognize(bottom)).data.text.match(/\b(\d{1,3})\s*\//)?.[1]
  let finish=document.createElement('select'),condition=document.createElement('select');finish.setAttribute('aria-label','Finish');condition.setAttribute('aria-label','Condition');for(let v of ['Unchecked','Regular','Holo','Reverse holo'])finish.add(new Option(v==='Unchecked'?'Finish?':v,v));for(let v of ['Unchecked','Near mint','Light play','Moderate play','Heavy play','Damaged'])condition.add(new Option(v==='Unchecked'?'Condition?':v,v));let input=document.createElement('input'),out=document.createElement('div'),go=document.createElement('button')
  input.placeholder='Number before /';input.setAttribute('aria-label','Collector number');input.value=n||'';go.textContent='Check number';box.append(input,go,finish,condition,out)
  let serial=0
  async function match(){
  let turn=++serial,q=key(input.value.trim().toUpperCase()),rows=[]
- for(let [set,all] of Object.entries(packs.en[1]))for(let [num,v] of all)if((!q||key(num)===q)&&norm(v).length>=3&&name.includes(norm(v)))rows.push({set,num,v})
+ for(let [set,all] of Object.entries(packs.en[1]))for(let [num,v] of all)if((!q||key(num)===q)&&norm(v).length>=3&&(name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
  if(!rows.length||rows.length>24){out.textContent='Check the number or search by name below.';return}
  out.textContent='Comparing artwork…'
  let candidates=[]
