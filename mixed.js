@@ -1,10 +1,10 @@
 const mixPanel=document.createElement('details')
-mixPanel.innerHTML='<summary>MIXED SINGLES · BETA</summary><p>English cards from different sets. Choose up to 20 upright, tightly cropped photos, one card each. Review each suggestion before adding. Photos stay here. Reference art loads from TCGdex.</p><input type=file multiple accept="image/*" id=mfiles aria-label="Loose card photos"><p role=status id=mstate></p><button id=clearMix>Clear photos</button><div id=mresults></div>'
+mixPanel.innerHTML='<summary>MIXED SINGLES · BETA</summary><p>Select the printed language. Sideways photos rotate automatically. Choose up to 20 tightly cropped photos, one card each. Review each suggestion before adding. Photos stay here. Reference art loads from TCGdex.</p><label>Card language <select id=scanLang><option value=en>English</option><option value=es>Español</option><option value=fr>Français</option></select></label><input type=file multiple accept="image/*" id=mfiles aria-label="Loose card photos"><p role=status id=mstate></p><button id=clearMix>Clear photos</button><div id=mresults></div>'
 $('stack').before(mixPanel)
 let mixRun=0
 $('clearMix').onclick=()=>{mixRun++;$('mresults').replaceChildren();$('mstate').textContent=''}
 $('mfiles').onchange=async e=>{
- let files=Array.from(e.target.files);e.target.value=''
+ let lang=$("scanLang").value,files=Array.from(e.target.files);e.target.value=''
  if(!files.length)return
  if(files.length>20||!packs.en){$('mstate').textContent='Wait for the catalogue and select up to 20 photos.';return}
  stopLive();let run=++mixRun,w
@@ -16,60 +16,81 @@ $('mfiles').onchange=async e=>{
  if(run!==mixRun)return
  $('mstate').textContent='Reading '+(i+1)+' of '+files.length
  let box=document.createElement('article');$('mresults').append(box)
- try{await identify(f,w,box,run)}catch{box.append(' Could not read. Use the catalogue search.')}
+ try{await identify(f,w,box,run,lang)}catch{box.append(' Could not read. Use the catalogue search.')}
  }
  if(run===mixRun)$('mstate').textContent='Review the number, artwork and set before adding.'
  }catch{if(run===mixRun)$('mstate').textContent='Reader unavailable. Try search.'}finally{if(w)await w.terminate()}
 }
-async function identify(f,w,box,run){
- let im=frame(await createImageBitmap(f)),sig=signature(im)
+async function identify(f,w,box,run,lang){
+ let raw=await createImageBitmap(f)
+ function rotate(src,angle){
+ let c=document.createElement('canvas'),g=c.getContext('2d')
+ c.width=angle===180?src.width:src.height;c.height=angle===180?src.height:src.width
+ g.translate(c.width/2,c.height/2);g.rotate(angle*Math.PI/180);g.drawImage(src,-src.width/2,-src.height/2);src.close?.();return c
+ }
+ let im=frame(raw.width>raw.height?rotate(raw,90):raw),sig=signature(im)
+ 
  function crop(x,y,a,b,width,height){
  let c=document.createElement('canvas');c.width=width;c.height=height
  c.getContext('2d').drawImage(im,x*im.width,y*im.height,a*im.width,b*im.height,0,0,width,height);return c
  }
  let thumb=crop(0,0,1,1,112,156),top=crop(0,0,1,.12,1000,168),strip=crop(.16,.025,.62,.071,620,100),bottom=crop(.035,.93,.27,.045,900,140)
- let wide=crop(.135,0,.545,.068,750,135);im.close?.();box.append(thumb)
+ let wide=crop(.135,0,.545,.068,750,135);box.append(thumb)
  let norm=s=>s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'')
  await w.setParameters({tessedit_pageseg_mode:'11'})
  let name=norm((await w.recognize(top)).data.text)
  await w.setParameters({tessedit_pageseg_mode:'7'})
  name+=' '+norm((await w.recognize(strip)).data.text)
  name+=' '+norm((await w.recognize(wide)).data.text)
- let n=(await w.recognize(bottom)).data.text.match(/\b(\d{1,3})\s*\//)?.[1]
+ const readNum=async c=>(await w.recognize(c)).data.text.toUpperCase().match(/((?:GG|TG)?\d{1,3})\s*\//)?.[1]
+ let n=await readNum(bottom)
+ if(!n){
+ let original=im;im=rotateCopy(original)
+ let alt=await readNum(crop(.035,.93,.27,.045,900,140))
+ let title=norm((await w.recognize(crop(.135,0,.545,.068,750,135))).data.text)
+ const hasName=t=>Object.values(packs[lang][1]).some(list=>list.some(([,v])=>norm(v).length>=4&&t.includes(norm(v))))
+ if(alt||(!hasName(name)&&hasName(title))){n=alt;name=title;sig=signature(im);thumb.replaceWith(crop(0,0,1,1,112,156))}
+ original.close?.()
+ }
+ function rotateCopy(src){let c=crop(0,0,1,1,src.width,src.height);return rotate(c,180)}
+ im.close?.()
+ 
  let finish=document.createElement('select'),condition=document.createElement('select');finish.setAttribute('aria-label','Finish');condition.setAttribute('aria-label','Condition');for(let v of ['Unchecked','Regular','Holo','Reverse holo'])finish.add(new Option(v==='Unchecked'?'Finish?':v,v));for(let v of ['Unchecked','Near mint','Light play','Moderate play','Heavy play','Damaged'])condition.add(new Option(v==='Unchecked'?'Condition?':v,v));let input=document.createElement('input'),out=document.createElement('div'),go=document.createElement('button')
- input.placeholder='Number before /';input.setAttribute('aria-label','Collector number');input.value=n||'';go.textContent='Check number';box.append(input,go,finish,condition,out)
+ input.placeholder='Number before /';input.setAttribute('aria-label','Collector number');input.value=n||'';go.textContent='Check number';let titleInput=document.createElement('input')
+ titleInput.placeholder='Correct name if missed';titleInput.setAttribute('aria-label','Correct card name')
+ box.append(titleInput,input,go,finish,condition,out)
  let serial=0
  async function match(){
  let turn=++serial,q=key(input.value.trim().toUpperCase()),rows=[]
- for(let [set,all] of Object.entries(packs.en[1]))for(let [num,v] of all)if((!q||key(num)===q)&&norm(v).length>=3&&(name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
- if(!rows.length||rows.length>24){out.textContent='Check the number or search by name below.';return}
+ for(let [set,all] of Object.entries(packs[lang][1]))for(let [num,v] of all)if((!q||key(num)===q)&&norm(v).length>=3&&(titleInput.value.trim()?norm(titleInput.value)===norm(v):name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
+ if(!rows.length||rows.length>24){out.textContent='Enter the printed name and number, then tap Check number.';return}
  out.textContent='Comparing artwork…'
  let candidates=[]
  for(let j=0;j<rows.length;j+=3){
  if(run!==mixRun||serial!==turn)return
  await Promise.allSettled(rows.slice(j,j+3).map(async x=>{
- let id=x.set+'-'+x.num,r=await fetch('https://api.tcgdex.net/v2/en/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(7000)}),card=await r.json()
- if(card.id!==id||card.name!==x.v||!card.image?.startsWith('https://assets.tcgdex.net/'))return
- let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
- let d=artDiff(sig,signature(pic));if(d<=23)candidates.push({...x,d,pic,rarity:card.rarity})
+ let id=x.set+'-'+x.num,r=await fetch('https://api.tcgdex.net/v2/'+lang+'/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(7000)}),card=await r.json()
+ if(card.id!==id||card.name!==x.v)return
+ if(!card.image?.startsWith('https://assets.tcgdex.net/')){if(q)candidates.push({...x,d:99,rarity:card.rarity});return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
+ let d=artDiff(sig,signature(pic));if(d>23&&q&&titleInput.value.trim())candidates.push({...x,d:99,rarity:card.rarity});if(d<=23)candidates.push({...x,d,pic,rarity:card.rarity})
  }))
  }
  if(run!==mixRun||turn!==serial)return
  out.textContent=candidates.length?'Possible matches. Choose one:':'No art match. Check number or use search.'
  for(let x of candidates.sort((a,b)=>a.d-b.d).slice(0,3)){
- let set=packLabel('en',x.set),num=key(x.num),button=document.createElement('button')
- x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic,'Add '+x.v+' · '+packs.en[0][x.set]+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
+ let set=packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
+ if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
  button.onclick=()=>{
  if(!button.isConnected)return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
  if(old)old.qty++
  else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:'',rarity:x.rarity})
- db.wish=db.wish.filter(y=>y!==(set==='151'?num:'en:'+x.set+':'+num));save()
+ db.wish=db.wish.filter(y=>y!==(set==='151'?num:lang+':'+x.set+':'+num));save()
  if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(prev);alert('Not saved. Export a backup first.');return}
  box.textContent='Saved '+x.v+' #'+x.num+' · '+set+' · '+finish.value+' · '+condition.value;render(0)
  };out.append(button)
  }
  }
- input.oninput=()=>{serial++;out.replaceChildren()};go.onclick=match
+ titleInput.oninput=input.oninput=()=>{serial++;out.replaceChildren()};go.onclick=match
  if(n||name.trim())await match();else out.textContent='Enter the number before the slash to narrow down the set.'
 }
 const originalTrade=trade
@@ -77,6 +98,7 @@ trade=function(){
  originalTrade()
  let x=db.items[$('give').value],v=Math.round(Number($('offer').value)*100),note=$('diff')
  if(!x)return
+ if(held(x)){note.textContent='Card Guard · Check this copy before trading. '+(x.guard||'Expected holo.');return}
  let warnings=[]
  if(x.cond==='Unchecked'||x.finish==='Unchecked')warnings.push('Check finish and condition first.')
  if(!fresh(x))warnings.push('Get a recent price for your card.')
@@ -121,7 +143,7 @@ function frame(im){
  let out=document.createElement('canvas');out.width=650;out.height=910
  let g=out.getContext('2d'),scale=w/im.width
  g.translate(325,455);g.scale(650/width,910/height);g.transform(1,-(t[1]+b[1])/2,-(l[1]+r[1])/2,1,0,0)
- g.translate(-(l[0]+r[0])/2,-(t[0]+b[0])/2);g.scale(scale,scale);g.drawImage(im,0,0);im.close();return out
+ g.translate(-(l[0]+r[0])/2,-(t[0]+b[0])/2);g.scale(scale,scale);g.drawImage(im,0,0);im.close?.();return out
 }
 function artDiff(a,b){
  let avg=x=>x.reduce((s,v)=>s+v,0)/x.length
@@ -166,4 +188,41 @@ function drawValue(){
 }
 const renderBase=render
 render=function(...args){renderBase(...args);drawValue()}
+drawValue()
+
+function held(x){return !!x.guard||(/\[swsh12\.5gg\]$/i.test(x.set)&&/^GG(19|65)$/i.test(x.num)&&x.finish==='Regular')}
+const priorFresh=fresh,priorBadge=badge,priorDraw=drawValue
+fresh=x=>!held(x)&&priorFresh(x)
+badge=(x,i)=>priorBadge(x,i)+'<p style="color:#ffda86">Card Guard · '+esc(x.guard||(held(x)?'Expected holo. Check finish before trading.':'Photo alone cannot verify authenticity.'))+'</p><button onclick="guardReview('+i+')">Check finish</button> <button onclick="guardToggle('+i+')">'+(x.guard?'Clear manual hold':'Hold for review')+'</button>'
+function guardToggle(i){
+ let x=db.items[i]
+ if(x.guard)delete x.guard
+ else x.guard='Manual review requested for this entry.'
+ save();render();binder()
+}
+async function guardReview(i){
+ let x=db.items[i],m=x.set==='151'?['','EN','sv03.5']:/^([A-Z-]+) · .* \[([^\]]+)\]$/.exec(x.set)
+ let lang=m?.[1].toLowerCase(),row=packs[lang]?.[1]?.[m[2]]?.find(([n,v])=>key(n)===x.num&&v===x.name)
+ if(!row)return alert('No exact catalogue match. Check the set and number.')
+ try{
+ let id=m[2]+'-'+row[0],c=await (await fetch('https://api.tcgdex.net/v2/'+lang+'/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(8000)})).json()
+ if(c.id!==id||c.name!==x.name||!db.items.includes(x))throw Error()
+ let list=['Regular','Holo','Reverse holo'].filter((v,j)=>c.variants?.[['normal','holo','reverse'][j]])
+ if(!list.length)throw Error()
+ let f=prompt('TCGdex lists: '+list.join(', ')+'. Enter Regular, Holo or Reverse holo as seen on your copy. This checks finish only.',x.finish)
+ if(!f)return
+ f=['Regular','Holo','Reverse holo'].find(v=>v.toLowerCase()===f.trim().toLowerCase())
+ if(!f)return alert('Finish unchanged. Choose Regular, Holo or Reverse holo.')
+ if(f!==x.finish){x.price=0;x.source='';x.finish=f}
+ if(!list.includes(f))x.guard='Finish mismatch. Catalogue: '+list.join(', ')+'. Verify before trading.'
+ else alert('Listed finish. This does not authenticate the card. Any existing review hold stays until cleared.')
+ save();render();binder()
+ }catch{alert('Finish data unavailable. No changes made.')}
+}
+portfolio.insertAdjacentHTML('beforeend','<section id="leaders"></section>')
+drawValue=function(){
+ priorDraw()
+ let top=db.items.filter(fresh).sort((a,b)=>b.price*b.qty-a.price*a.qty).slice(0,3)
+ $('leaders').innerHTML='<h3>Top holdings · CAD</h3>'+ (top.map(x=>'<p>'+esc(x.name)+' #'+esc(String(x.num))+' × '+x.qty+' · '+money(x.price*x.qty)+'</p>').join('')||'<p>Check prices to see your top cards.</p>')+'<p>Card Guard · '+db.items.filter(held).reduce((s,x)=>s+x.qty,0)+' copies held out of estimates</p><h3>Recent binder totals</h3>'+(db.log||[]).slice(0,5).map(z=>'<p>'+esc(z.time)+'<br>'+esc(z.summary)+'</p>').join('')
+}
 drawValue()
