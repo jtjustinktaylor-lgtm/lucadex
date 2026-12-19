@@ -44,25 +44,53 @@ async function identify(f,w,box,run,lang){
  name+=' '+norm((await w.recognize(wide)).data.text)
  const readNum=async c=>(await w.recognize(c)).data.text.toUpperCase().match(/((?:GG|TG)?\d{1,3})\s*\//)?.[1]
  let n=await readNum(bottom)
+ async function details(){
+ await w.setParameters({tessedit_pageseg_mode:'11'})
+ let words=norm((await w.recognize(crop(.025,.45,.95,.425,1040,660))).data.text)
+ await w.setParameters({tessedit_pageseg_mode:'7'})
+ let extra=norm((await w.recognize(crop(.015,.045,.51,.055,620,94))).data.text)
+ return {words,extra}
+ }
+ let detail=await details();name+=' '+detail.extra
+ 
  if(!n){
  let original=im;im=rotateCopy(original)
  let alt=await readNum(crop(.035,.93,.27,.045,900,140))
  let title=norm((await w.recognize(crop(.135,0,.545,.068,750,135))).data.text)
  const hasName=t=>Object.values(packs[lang][1]).some(list=>list.some(([,v])=>norm(v).length>=4&&t.includes(norm(v))))
+ if(!hasName(name)&&!hasName(title)){
+ let flipped=await details()
+ if(flipped.words.length>detail.words.length+8){detail=flipped;title+=' '+detail.extra;alt=alt||'';sig=signature(im);name=title;thumb.replaceWith(crop(0,0,1,1,112,156))}
+ }
  if(alt||(!hasName(name)&&hasName(title))){n=alt;name=title;sig=signature(im);thumb.replaceWith(crop(0,0,1,1,112,156))}
  original.close?.()
  }
  function rotateCopy(src){let c=crop(0,0,1,1,src.width,src.height);return rotate(c,180)}
  im.close?.()
  
+ const known=t=>Object.values(packs[lang][1]).some(list=>list.some(([,v])=>norm(v).length>=4&&t.includes(norm(v))))
+ if(!known(name)){
+ await w.setParameters({tessedit_pageseg_mode:'11'})
+ let full=(await w.recognize(f)).data.text
+ name+=' '+norm(full.slice(0,90))
+ if(!known(name)){
+ let src=await createImageBitmap(f)
+ if(src.width>src.height){
+ let other=rotate(src,-90);let text=(await w.recognize(other)).data.text
+ name+=' '+norm(text.slice(0,100))
+ }else src.close?.()
+ }
+ }
  let finish=document.createElement('select'),condition=document.createElement('select');finish.setAttribute('aria-label','Finish');condition.setAttribute('aria-label','Condition');for(let v of ['Unchecked','Regular','Holo','Reverse holo'])finish.add(new Option(v==='Unchecked'?'Finish?':v,v));for(let v of ['Unchecked','Near mint','Light play','Moderate play','Heavy play','Damaged'])condition.add(new Option(v==='Unchecked'?'Condition?':v,v));let input=document.createElement('input'),out=document.createElement('div'),go=document.createElement('button')
  input.placeholder='Number before /';input.setAttribute('aria-label','Collector number');input.value=n||'';go.textContent='Check number';let titleInput=document.createElement('input')
  titleInput.placeholder='Correct name if missed';titleInput.setAttribute('aria-label','Correct card name')
- box.append(titleInput,input,go,finish,condition,out)
+ let stamp=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.style.width='auto'
+ stamp.append(check,' Special stamp or holiday logo?');box.append(titleInput,input,go,finish,condition,stamp,out)
+ check.onchange=()=>{if(check.checked){serial++;out.textContent='Stamped reprint: check its special set manually. Standard suggestions paused.'}else match()}
  let serial=0
  async function match(){
- let turn=++serial,q=key(input.value.trim().toUpperCase()),rows=[]
- for(let [set,all] of Object.entries(packs[lang][1]))for(let [num,v] of all)if((!q||key(num)===q)&&norm(v).length>=3&&(titleInput.value.trim()?norm(titleInput.value)===norm(v):name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
+ if(check.checked)return;let turn=++serial,q=key(input.value.trim().toUpperCase()),rows=[]
+ for(let [set,all] of Object.entries(packs[lang][1]))for(let [num,v] of all)if(!/^[AB]\d/.test(set)&&(!q||key(num)===q)&&norm(v).length>=3&&(titleInput.value.trim()?norm(titleInput.value)===norm(v):name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
  if(!rows.length||rows.length>24){out.textContent='Enter the printed name and number, then tap Check number.';return}
  out.textContent='Comparing artwork…'
  let candidates=[]
@@ -71,17 +99,21 @@ async function identify(f,w,box,run,lang){
  await Promise.allSettled(rows.slice(j,j+3).map(async x=>{
  let id=x.set+'-'+x.num,r=await fetch('https://api.tcgdex.net/v2/'+lang+'/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(7000)}),card=await r.json()
  if(card.id!==id||card.name!==x.v)return
- if(!card.image?.startsWith('https://assets.tcgdex.net/')){if(q)candidates.push({...x,d:99,rarity:card.rarity});return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
- let d=artDiff(sig,signature(pic));if(d>23&&q&&titleInput.value.trim())candidates.push({...x,d:99,rarity:card.rarity});if(d<=23)candidates.push({...x,d,pic,rarity:card.rarity})
+ let moves=[...(card.attacks||[]),...(card.abilities||[])].map(a=>norm(a.name||'')).filter(t=>t.length>=4)
+ let hits=moves.filter(t=>detail.words.includes(t))
+ if(moves.length&&!hits.length&&!titleInput.value.trim()&&!q)return
+ let bonus=hits.length*4
+ if(!card.image?.startsWith('https://assets.tcgdex.net/')){if(q||hits.some(t=>t.length>=8))candidates.push({...x,d:99,rarity:card.rarity});return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
+ let d=artDiff(sig,signature(pic));if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,rarity:card.rarity})
  }))
  }
  if(run!==mixRun||turn!==serial)return
- out.textContent=candidates.length?'Possible matches. Choose one:':'No art match. Check number or use search.'
+ out.textContent=candidates.length?'Suggestions only. Check artwork, number and any stamps before adding.':'No art match. Check number or use search.'
  for(let x of candidates.sort((a,b)=>a.d-b.d).slice(0,3)){
  let set=packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
  if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
  button.onclick=()=>{
- if(!button.isConnected)return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
+ if(!button.isConnected||check.checked)return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
  if(old)old.qty++
  else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:'',rarity:x.rarity})
  db.wish=db.wish.filter(y=>y!==(set==='151'?num:lang+':'+x.set+':'+num));save()
