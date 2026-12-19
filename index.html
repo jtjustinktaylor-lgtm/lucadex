@@ -53,7 +53,7 @@ async function readPhoto(el){let file=el.files[0];if(!file)return;let id=++scan,
 <script>const langs={en:'English',fr:'French',ja:'Japanese',de:'German',es:'Spanish','es-mx':'Spanish (Mexico)',it:'Italian',pt:'Portuguese','pt-br':'Brazilian Portuguese',ko:'Korean',th:'Thai',id:'Indonesian','zh-cn':'Simplified Chinese','zh-tw':'Traditional Chinese'}
 let lang='en',sid='sv03.5',focusKey='',printing={},wanted=[],pending=0
 const packLabel=(l,k)=>l==='en'&&k==='sv03.5'?'151':l.toUpperCase()+' · '+packs[l][0][k]+' ['+k+']'
-function selectSet(k,t=0){clearPage();$('visualResult').replaceChildren();if(!$('startLive').hidden)stopLive()
+function selectSet(k,t=0){clearPage();$('visualResult').replaceChildren();if($('startLive').hidden)stopLive()
  if(focusKey&&focusKey!==packLabel(lang,k)&&($('batch').value.trim()||$('quick').value.trim())){let prior=JSON.parse(localStorage.lucadexFocus);$('language').value=prior[0];$('edition').value=prior[1];if(lang!==prior[0]){lang=prior[0];loadPack(lang,prior[1])}alert('Save or clear the current stack before switching sets.');return}
  $('stackSet').textContent=packLabel(lang,k);sid=k;focusKey=packLabel(lang,k);let rows=packs[lang][1][k]
  printing=Object.fromEntries(rows.map(([n])=>[key(n),n]));cards=Object.fromEntries(rows.map(([n,v])=>[key(n),v]))
@@ -236,7 +236,7 @@ function stackPreview(){
  return rows
 }
 function commitStack(){
- if(!$('startLive').hidden){stopLive();return}
+ if($('startLive').hidden){stopLive();return}
  if($('quick').value.trim()){queueNumber();return}
  let rows=stackPreview();if($('commitStack').disabled)return
  let before=JSON.stringify(db),finish=$('foil').value,cond=$('wear').value
@@ -399,4 +399,4 @@ async function readPage(file){
  finally{image?.close();if(w)await w.terminate()}
 }
 function clearPage(){visualSession++;$('pockets').replaceChildren();$('pageNote').textContent=''}
-</script></html>
+</script><script src="family.js"></script></html>
