@@ -10,6 +10,9 @@ body>details{padding:6px 10px;margin:6px 0}body>details:not([open]){display:inli
 <details ontoggle="if(this.open)historyView()"><summary>NOTES &amp; BACKUPS</summary><p>Saved on this browser only. Export before switching phones or clearing browser data.</p><label>Collecting goals<textarea id=notes maxlength=2000 onchange="db.notes=this.value;save()"></textarea></label><button onclick="backup()">Export copy</button><label>Restore from file<input type=file accept=".json" onchange="restore(this)"></label><div id=timeline></div></details>
 <details id=stack ontoggle="if(this.open)stackPreview();else stopLive()"><summary style="color:#abf7d5">ADD A STACK</summary>
 <b id=stackSet></b><p>One set and finish per stack. Enter the number before the slash. Repeat a number for another copy.</p>
+<style>#pockets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:12px;overflow-wrap:anywhere}#pockets canvas,#pockets img{width:100%;border-radius:6px;display:block}#pockets button{padding:4px;font-size:12px;color:#abf7d5}</style>
+<details><summary>SCAN 9 POCKETS · BETA</summary><p>One English set per page. Crop to the full 3 × 3 grid with no rings or outside border. Check each reference below your photo before tapping it. Nothing saves automatically.</p>
+<input aria-label="Binder page photo" type=file accept="image/*" id=pageFile onchange="readPage(this.files[0]);this.value=''"><button onclick="clearPage()">Clear photo</button><p id=pageNote role=status></p><div id=pockets></div></details>
 <details><summary>FULL CARD PHOTO · BETA</summary><p>Choose the correct English set first. Crop to the card edges. The photo stays here; matching card references load from TCGdex. Foil needs a visual check.</p><input type=file accept="image/*" id=whole onchange="visualMatch(this.files[0]);this.value=''"><div id=visualResult role=status></div></details><button class=primary id=startLive onclick="startLive()">Scan continuously · beta</button><button hidden id=endLive onclick="stopLive()">Stop camera</button>
 <p>Fill the strip with just the printed digits and slash. Check names, set and finish. For identical copies, repeat the number manually.</p>
 <video id=lens hidden muted autoplay playsinline style="width:100%;aspect-ratio:5/1;object-fit:cover;border:2px solid #abf7d5;border-radius:10px"></video><p id=feedback role=status></p>
@@ -50,7 +53,7 @@ async function readPhoto(el){let file=el.files[0];if(!file)return;let id=++scan,
 <script>const langs={en:'English',fr:'French',ja:'Japanese',de:'German',es:'Spanish','es-mx':'Spanish (Mexico)',it:'Italian',pt:'Portuguese','pt-br':'Brazilian Portuguese',ko:'Korean',th:'Thai',id:'Indonesian','zh-cn':'Simplified Chinese','zh-tw':'Traditional Chinese'}
 let lang='en',sid='sv03.5',focusKey='',printing={},wanted=[],pending=0
 const packLabel=(l,k)=>l==='en'&&k==='sv03.5'?'151':l.toUpperCase()+' · '+packs[l][0][k]+' ['+k+']'
-function selectSet(k,t=0){visualSession++;$('visualResult').replaceChildren();if(!$('startLive').hidden)stopLive()
+function selectSet(k,t=0){clearPage();$('visualResult').replaceChildren();if(!$('startLive').hidden)stopLive()
  if(focusKey&&focusKey!==packLabel(lang,k)&&($('batch').value.trim()||$('quick').value.trim())){let prior=JSON.parse(localStorage.lucadexFocus);$('language').value=prior[0];$('edition').value=prior[1];if(lang!==prior[0]){lang=prior[0];loadPack(lang,prior[1])}alert('Save or clear the current stack before switching sets.');return}
  $('stackSet').textContent=packLabel(lang,k);sid=k;focusKey=packLabel(lang,k);let rows=packs[lang][1][k]
  printing=Object.fromEntries(rows.map(([n])=>[key(n),n]));cards=Object.fromEntries(rows.map(([n,v])=>[key(n),v]))
@@ -247,7 +250,7 @@ function commitStack(){
  }
  db.wish=[...wanted];save()
  if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(before);alert('Storage full. Export your binder first.');return}
- lastStack={before,after:JSON.stringify(db)}
+ clearPage();lastStack={before,after:JSON.stringify(db)}
  $('receipt').innerHTML=tokens().length+' cards saved. <button onclick="undoStack()">Undo stack</button>'
  $('batch').value='';$('stack').open=false;render(0)
 }
@@ -318,9 +321,9 @@ function signature(img){
 }
 function distance(a,b){return a.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)/a.length}
 let visualSession=0
-async function visualMatch(file){
+async function visualMatch(file,target,session,worker){
  if(!file)return
- stopLive();let run=++visualSession,out=$('visualResult'),edition=sid,language=lang,w
+ if(!target){stopLive();clearPage()}let run=session??visualSession,out=target||$('visualResult'),edition=sid,language=lang,w
  out.textContent='Reading the name on this device…'
  try{
  let image=await createImageBitmap(file),ratio=image.width/image.height
@@ -329,7 +332,7 @@ async function visualMatch(file){
  c.getContext('2d').drawImage(image,0,0,image.width,image.height*.12,0,0,1000,168)
  image.close()
  if(!window.Tesseract)await new Promise((ok,no)=>{let a=document.createElement('script');a.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';a.onload=ok;a.onerror=no;document.head.append(a)})
- w=await Tesseract.createWorker('eng')
+ w=worker||await Tesseract.createWorker('eng')
  await w.setParameters({tessedit_pageseg_mode:'11'})
  let norm=s=>s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'')
  let title=norm((await w.recognize(c)).data.text)
@@ -354,13 +357,46 @@ async function visualMatch(file){
  if(run!==visualSession)return
  let candidates=rows.filter(r=>r.status==='fulfilled').map(r=>r.value).sort((a,b)=>a.d-b.d)
  if(!candidates.length||candidates[0].d>25){out.textContent='Artwork not confirmed. Try the number scanner.';return}
- out.textContent='Possible match in '+focusKey+'. Check artwork, number and finish before adding.'
+ out.textContent=target?'Compare ↓':'Possible match in '+focusKey+'. Check artwork, number and finish before adding.'
  for(let item of candidates.filter(a=>a.d<=25).slice(0,3)){
  let b=document.createElement('button');b.style.display='block';item.im.style.display='block';item.im.alt=item.v
  b.append(item.im,'Queue '+item.v+' #'+item.n)
- b.onclick=()=>{if(run!==visualSession||edition!==sid||lang!==language)return;$('batch').value+=($('batch').value?' ':'')+item.n;stackPreview();out.textContent='Queued '+item.v+' #'+item.n;visualSession++}
+ b.onclick=()=>{if(run!==visualSession||edition!==sid||lang!==language)return;$('batch').value+=($('batch').value?' ':'')+item.n;stackPreview();out.textContent='Queued '+item.v+' #'+item.n;if(!target)visualSession++}
  out.append(b)
  }
- }catch{if(run===visualSession)out.textContent='Could not compare this photo. Try number scanning.'}finally{if(w)await w.terminate()}
+ }catch{if(run===visualSession)out.textContent='Could not compare this photo. Try number scanning.'}finally{if(!worker&&w)await w.terminate()}
 }
+async function readPage(file){
+ if(!file)return
+ stopLive();let id=++visualSession,grid=$('pockets'),note=$('pageNote'),image,w
+ grid.replaceChildren();note.textContent='Opening page…'
+ try{
+ if(lang!=='en'){note.textContent='Choose an English set for this beta.';return}
+ image=await createImageBitmap(file)
+ if(id!==visualSession)return
+ let width=image.width/3,height=image.height/3
+ if(width/height<.61||width/height>.82){note.textContent='Crop tightly to the 3 × 3 pockets, upright and straight.';return}
+ let cells=[]
+ for(let i=0;i<9;i++){
+ let cell=document.createElement('div'),canvas=document.createElement('canvas'),box=document.createElement('div')
+ canvas.width=Math.min(800,Math.round(width));canvas.height=Math.round(canvas.width*height/width)
+ canvas.getContext('2d').drawImage(image,(i%3)*width,Math.floor(i/3)*height,width,height,0,0,canvas.width,canvas.height)
+ cell.append('Pocket '+(i+1),canvas,box);grid.append(cell);cells.push({canvas,box})
+ }
+ image.close();image=null
+ if(!window.Tesseract)await new Promise((ok,no)=>{let a=document.createElement('script');a.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';a.onload=ok;a.onerror=no;document.head.append(a)})
+ w=await Tesseract.createWorker('eng')
+ for(let [i,{canvas,box}] of cells.entries()){
+ if(id!==visualSession)return
+ note.textContent='Checking pocket '+(i+1)+' of 9…'
+ let blob=await new Promise(ok=>canvas.toBlob(ok))
+ if(id!==visualSession)return
+ await visualMatch(blob,box,id,w)
+ if(!box.querySelector('button'))box.textContent='Review manually'
+ }
+ if(id===visualSession)note.textContent='9 pockets reviewed. Tap matching references to queue. Skip blank or uncertain pockets.'
+ }catch{if(id===visualSession)note.textContent='Page not readable. Try a clearer photo.'}
+ finally{image?.close();if(w)await w.terminate()}
+}
+function clearPage(){visualSession++;$('pockets').replaceChildren();$('pageNote').textContent=''}
 </script></html>
