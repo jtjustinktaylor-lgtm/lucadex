@@ -8,8 +8,11 @@ body>details{padding:6px 10px;margin:6px 0}body>details:not([open]){display:inli
 <div id=loading role=status>Opening catalogue…</div><div id=filters><label>Language<select id=language></select></label><label>Selected set<select id=edition></select></label></div><input type=search id=finder placeholder="Search across sets · name, set or #" aria-label="Search selected language"><div id=matches></div><style>#matches{display:grid;grid-template-columns:1fr auto;gap:4px}#matches button{font-size:14px;margin:0}#duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#duo article{padding:9px;margin:6px 0;font-size:14px;background:#0a1126}#duo b{color:#abf7d5}#duo img{display:block;border-radius:7px;margin:auto}#duo p{margin:5px 0}textarea{width:100%;background:#10162c;color:white;border-radius:8px;font:inherit}nav{flex-wrap:wrap}#bank summary{color:#abf7d5}#timeline{max-height:200px;overflow:auto}</style>
 <details id=bank><summary>COMPARE CARDS</summary><p>Search above and tap Compare +. A third pick replaces the oldest. Card details load from TCGdex.</p><div id=duo></div><div id=gap></div></details>
 <details ontoggle="if(this.open)historyView()"><summary>NOTES &amp; BACKUPS</summary><p>Saved on this browser only. Export before switching phones or clearing browser data.</p><label>Collecting goals<textarea id=notes maxlength=2000 onchange="db.notes=this.value;save()"></textarea></label><button onclick="backup()">Export copy</button><label>Restore from file<input type=file accept=".json" onchange="restore(this)"></label><div id=timeline></div></details>
-<details id=stack ontoggle="if(this.open)stackPreview()"><summary style="color:#abf7d5">ADD A STACK</summary>
+<details id=stack ontoggle="if(this.open)stackPreview();else stopLive()"><summary style="color:#abf7d5">ADD A STACK</summary>
 <b id=stackSet></b><p>One set and finish per stack. Enter the number before the slash. Repeat a number for another copy.</p>
+<button class=primary id=startLive onclick="startLive()">Scan continuously · beta</button><button hidden id=endLive onclick="stopLive()">Stop camera</button>
+<p>Fill the strip with just the printed digits and slash. Check names, set and finish. For identical copies, repeat the number manually.</p>
+<video id=lens hidden muted autoplay playsinline style="width:100%;aspect-ratio:5/1;object-fit:cover;border:2px solid #abf7d5;border-radius:10px"></video><p id=feedback role=status></p>
 <form onsubmit="event.preventDefault();queueNumber()" class=row><input id=quick inputmode=numeric placeholder="Card #" aria-label="Next card number" enterkeyhint=next><button type=submit>Add</button></form>
 <textarea id=batch rows=3 placeholder="Or paste: 025, 026, 025" aria-label="Numbers to review" oninput="stackPreview()"></textarea>
 <div id=filters2><select id=foil aria-label="Stack finish" onchange="stackPreview()"><option value="Unchecked">Finish?</option><option>Regular</option><option>Holo</option><option>Reverse holo</option></select><select id=wear aria-label="Stack condition" onchange="stackPreview()"><option value="Unchecked">Condition?</option><option>Near mint</option><option>Light play</option><option>Moderate play</option><option>Heavy play</option><option>Damaged</option></select></div>
@@ -47,7 +50,7 @@ async function readPhoto(el){let file=el.files[0];if(!file)return;let id=++scan,
 <script>const langs={en:'English',fr:'French',ja:'Japanese',de:'German',es:'Spanish','es-mx':'Spanish (Mexico)',it:'Italian',pt:'Portuguese','pt-br':'Brazilian Portuguese',ko:'Korean',th:'Thai',id:'Indonesian','zh-cn':'Simplified Chinese','zh-tw':'Traditional Chinese'}
 let lang='en',sid='sv03.5',focusKey='',printing={},wanted=[],pending=0
 const packLabel=(l,k)=>l==='en'&&k==='sv03.5'?'151':l.toUpperCase()+' · '+packs[l][0][k]+' ['+k+']'
-function selectSet(k,t=0){
+function selectSet(k,t=0){if(!$('startLive').hidden)stopLive()
  if(focusKey&&focusKey!==packLabel(lang,k)&&($('batch').value.trim()||$('quick').value.trim())){let prior=JSON.parse(localStorage.lucadexFocus);$('language').value=prior[0];$('edition').value=prior[1];if(lang!==prior[0]){lang=prior[0];loadPack(lang,prior[1])}alert('Save or clear the current stack before switching sets.');return}
  $('stackSet').textContent=packLabel(lang,k);sid=k;focusKey=packLabel(lang,k);let rows=packs[lang][1][k]
  printing=Object.fromEntries(rows.map(([n])=>[key(n),n]));cards=Object.fromEntries(rows.map(([n,v])=>[key(n),v]))
@@ -225,11 +228,12 @@ function stackPreview(){
  rows.set(k,(rows.get(k)||0)+1)
  }
  $('batchStats').textContent=bad.length?'Fix before saving: '+bad.slice(0,8).join(', '):list.length+' cards · '+rows.size+' numbers · '+extra+' repeats'
- $('batchList').innerHTML=[...rows].reverse().map(([k,q])=>'<p>'+esc(q+' × '+cards[k]+' #'+printing[k]+(owned.has(k)?' · Already in binder':''))+'</p>').join('')
+ $('batchList').innerHTML=[...rows].reverse().map(([k,q])=>'<p>'+esc(q+' × '+cards[k]+' #'+printing[k]+(owned.has(k)?' · Already in binder':''))+' <button type=button data-card="'+esc(encodeURIComponent(sid+'-'+printing[k]))+'" onclick="referencePic(this)">Art</button></p>').join('')
  $('commitStack').disabled=!!bad.length||!list.length
  return rows
 }
 function commitStack(){
+ if(!$('startLive').hidden){stopLive();return}
  if($('quick').value.trim()){queueNumber();return}
  let rows=stackPreview();if($('commitStack').disabled)return
  let before=JSON.stringify(db),finish=$('foil').value,cond=$('wear').value
@@ -250,5 +254,61 @@ function commitStack(){
 function undoStack(){
  if(!lastStack||JSON.stringify(db)!==lastStack.after){$('receipt').textContent='Binder changed. Undo unavailable.';return}
  db=JSON.parse(lastStack.before);save();lastStack=null;$('receipt').textContent='Stack removed.';render(0)
+}
+let liveId=0,camStream,readerWorker
+function stopLive(message='Camera off. Check each name and set before saving.'){
+ liveId++;camStream?.getTracks().forEach(t=>t.stop());camStream=null
+ readerWorker?.terminate();readerWorker=null
+ $('lens').srcObject=null;$('lens').hidden=true;$('startLive').hidden=false;$('endLive').hidden=true;$('feedback').textContent=message
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopLive()})
+window.addEventListener('pagehide',()=>stopLive())
+async function startLive(){
+ stopLive();let session=liveId,current=()=>session===liveId,video=$('lens'),say=t=>$('feedback').textContent=t
+ $('startLive').hidden=true;$('endLive').hidden=false
+ say('Opening camera and checking set…')
+ try{
+ let stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}},audio:false})
+ if(!current()){stream.getTracks().forEach(t=>t.stop());return}
+ camStream=stream;video.srcObject=stream;video.hidden=false;await video.play()
+ let official=focusKey==='151'?165:(await (await fetch('https://api.tcgdex.net/v2/'+lang+'/sets/'+encodeURIComponent(sid),{signal:AbortSignal.timeout(9000)})).json()).cardCount.official
+ if(!current())return
+ if(!(official>0)){stopLive('No printed set total available. Use manual entry.');return}
+ say('Loading number reader…')
+ if(!window.Tesseract)await new Promise((ok,no)=>{let a=document.createElement('script');a.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';a.onload=ok;a.onerror=no;document.head.append(a)})
+ if(!current())return
+ let w=await Tesseract.createWorker('eng')
+ if(!current()){w.terminate();return}
+ readerWorker=w
+ await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789/'})
+ let canvas=document.createElement('canvas');canvas.width=720;canvas.height=144
+ let ctx=canvas.getContext('2d'),prior='',held='',last=''
+ while(current()){
+ let width=Math.min(video.videoWidth,video.videoHeight*5)
+ ctx.filter='grayscale(1) contrast(1.5)'
+ ctx.drawImage(video,(video.videoWidth-width)/2,(video.videoHeight-width/5)/2,width,width/5,0,0,720,144)
+ let {data}=await w.recognize(canvas)
+ if(!current())return
+ let m=data.text.trim().match(/^(\d{1,3})\s*\/\s*(\d{1,3})$/),n=m&&key(m[1])
+ if(!m||!Object.hasOwn(cards,n)||Number(m[2])!==official){
+ prior='';say(m&&Number(m[2])!==official?'Wrong set total. Expected /'+official+'.':last||'Centre just the printed number, e.g. 025/'+official)
+ }else if(n===held){prior='';say(last)}
+ else if(n!==prior){prior=n;say('Checking #'+printing[n]+' again…')}
+ else{
+ held=n;prior='';$('batch').value+=($('batch').value?' ':'')+printing[n];stackPreview()
+ last='Queued '+cards[n]+' #'+printing[n]+' · '+tokens().length+' cards. Show next number.';say(last)
+ }
+ await new Promise(r=>setTimeout(r,220))
+ }
+ }catch(e){if(current())stopLive(e.name==='NotAllowedError'?'Allow camera access in your browser or enter numbers below.':'Camera or reader unavailable. Retry or enter numbers below.')}
+}
+async function referencePic(b){
+ stopLive();b.disabled=true;b.textContent='Loading…'
+ try{
+ let r=await fetch('https://api.tcgdex.net/v2/'+lang+'/cards/'+b.dataset.card,{signal:AbortSignal.timeout(8000)})
+ let card=await r.json()
+ if(!r.ok||card.id!==decodeURIComponent(b.dataset.card)||!card.image?.startsWith('https://assets.tcgdex.net/'))throw Error()
+ let img=new Image();img.src=card.image+'/low.webp';img.alt=card.name+' reference';await img.decode();img.style.display='block';b.replaceWith(img);img.scrollIntoView({block:'nearest'})
+ }catch{b.textContent='No artwork';b.disabled=false}
 }
 </script></html>
