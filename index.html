@@ -19,7 +19,7 @@ function render(t=tab){tab=t;scan++;let a=db.items;own=new Set(a.filter(x=>x.set
 $('count').textContent=own.size+' / '+Object.keys(cards).length;$('bar').value=own.size;$('stats').textContent=qty+' cards · '+a.reduce((s,x)=>s+x.qty-1,0)+' extra copies';$('rank').textContent=own.size===Object.keys(cards).length?'All listed numbers':qty>=10?'Binder builder':qty?'First catch':'Ready for card #1'
 document.querySelector('nav').innerHTML=['Binder','Add card','Hunt','Trade'].map((n,i)=>'<button class="'+(t===i?'active':'')+'" onclick="render('+i+')">'+n+'</button>').join('')
 $('view').innerHTML=[
-'<h2>My binder</h2><p>'+(priced.length?money(priced.reduce((s,x)=>s+x.price*x.qty,0))+' CAD · '+priced.length+' of '+a.length+' entries priced':'No current prices yet')+'</p><input id=q placeholder="Find a card or number" aria-label="Search binder" oninput="binder()"><div id=list></div><button class=primary onclick="render(1)">+ Add a card</button><p><button onclick="backup()">Export binder</button></p>',
+'<h2>My binder</h2><button onclick="appraise()">Check all rarities &amp; values</button><p id=progressValue role=status></p><p style="font-size:14px;color:#bad0ea">Rarity tells you how unusual a card is, not its price. Checks send card IDs to TCGdex. Only matching English near-mint estimates update totals. Unpriced cards may still be valuable.</p><p>'+(priced.length?money(priced.reduce((s,x)=>s+x.price*x.qty,0))+' CAD · '+priced.length+' of '+a.length+' entries priced':'No current prices yet')+'</p><input id=q placeholder="Find a card or number" aria-label="Search binder" oninput="binder()"><div id=list></div><button class=primary onclick="render(1)">+ Add a card</button><p><button onclick="backup()">Export binder</button></p>',
 '<h2>Add a card</h2><details><summary>READ PHOTO · BETA</summary><p>Use a close photo of the collector number. Check the set and finish yourself.</p><input type=file accept="image/*" id=pic onchange="readPhoto(this)"><img id=img alt=""><p id=hint></p></details><form id=f onsubmit="add(event)"><label>Set<select id=set onchange="suggest()"><option value="151">'+esc(focusKey)+'</option><option value="other">Other set / language</option></select></label><input hidden style="display:none" id=other placeholder="Set and language" aria-label="Other set and language"><label>Collector number<input required id=num placeholder="e.g. 025/165" oninput="suggest()"></label><label>Card name<input required id=name></label><label>Finish / variant<input required id=finish list=types placeholder="Check the foil pattern"><datalist id=types><option>Regular<option>Holo<option>Reverse holo<option>Special illustration</datalist></label><label>Condition<select id=cond><option>Unchecked<option>Near mint<option>Light play<option>Moderate play<option>Heavy play<option>Damaged</select></label><label>Copies<input id=qty type=number min=1 max=999 required value=1></label><a id=sold target=_blank rel=noopener>Check sold listings ↗</a><button type=button onclick="quoteCAD()">Check CAD market price</button><p id=market role=status></p><label>Optional CAD per copy<input id=price type=number min=.01 step=.01></label><label>Price checked<input id=date type=date max='+today+' value='+today+'></label><label>Price source<input id=source placeholder="e.g. eBay sold, ungraded"></label><button class=primary>Confirm and save</button></form>',
 '<h2>Hunt list · '+esc(focusKey)+'</h2><p>Star a missing card to move it to the top.</p><input id=q aria-label="Search missing cards" placeholder="Search missing cards" oninput="hunt()"><div id=list></div>',
 '<h2>Check a trade</h2><p>Choose an extra copy to offer. Check the exact variant and condition on both sides.</p><label>My extra<select id=give onchange="trade()"><option value="">Choose card</option>'+a.map((x,i)=>x.qty>1?'<option value="'+i+'">'+esc(x.name+' #'+x.num+' · '+x.finish+' · '+x.cond)+'</option>':'').join('')+'</select></label><label>Other card and condition<input id=theirs oninput="trade()"></label><label>Other card’s recent sold price (CAD)<input type=number id=offer min=.01 step=.01 oninput="trade()"></label><p id=diff>Missing prices are never counted as zero.</p>'
@@ -27,7 +27,7 @@ $('view').innerHTML=[
 function link(){let q=['Pokemon',$('name').value,$('num').value,$('set').value==='151'?focusKey:$('other').value,$('finish').value,$('cond').value].join(' ');$('sold').href='https://www.ebay.ca/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw='+encodeURIComponent(q)}
 function suggest(){let ok=$('set').value==='151';$('other').style.display=ok?'none':'block';$('other').hidden=!ok;$('other').required=!ok;$('name').readOnly=ok;$('name').value=ok?cards[key($('num').value.trim().split('/')[0])]||'':'';link()}
 function add(e){e.preventDefault();let val=k=>$(k).value.trim(),std=val('set')==='151',n=val('num');if(std&&(!Object.hasOwn(cards,key(n.split('/')[0]))||cards[key(n.split('/')[0])]!==val('name')))return alert('Verify the selected card number and set.');let x={name:val('name'),set:std?focusKey:'Other: '+val('other'),num:std?key(n.split('/')[0]):n,finish:val('finish'),cond:val('cond'),qty:+val('qty'),price:Math.round(100*val('price')),date:val('date'),source:val('source')};if(x.price&&(!x.source||!x.date))return alert('Add price source and date.');let old=db.items.find(y=>['set','name','num','finish','cond'].every(k=>x[k].toLowerCase()===y[k].toLowerCase()));if(old){x.qty+=old.qty;if(!x.price)for(let k of ['price','source','date'])x[k]=old[k];Object.assign(old,x)}else db.items.push(x);if(std)db.wish=db.wish.filter(i=>i!==wishID(x.num));save();render(0)}
-function binder(){$('list').innerHTML=db.items.map((x,i)=>JSON.stringify(x).toLowerCase().includes($('q').value.toLowerCase())?'<article><b>'+esc(x.name+' #'+x.num)+'</b><p>'+esc(x.set+' · '+x.finish+' · '+x.cond)+'</p>'+esc(x.price?money(x.price)+' CAD each · '+x.source+' · '+x.date+(fresh(x)?'':' · Recheck price'):'Unpriced')+'<div class=row><button onclick="adjust('+i+',-1)">−</button>'+x.qty+' copies<button onclick="adjust('+i+',1)">+</button></div></article>':'').join('')||'<p>No cards here yet.</p>'}
+function binder(){$('list').innerHTML=db.items.map((x,i)=>JSON.stringify(x).toLowerCase().includes($('q').value.toLowerCase())?'<article><b>'+esc(x.name+' #'+x.num)+'</b><p>'+esc(x.set+' · '+x.finish+' · '+x.cond)+'</p>'+esc(x.price?money(x.price)+' CAD each · '+x.source+' · '+x.date+(fresh(x)?'':' · Recheck price'):'Unpriced')+badge(x,i)+'<div class=row><button onclick="adjust('+i+',-1)">−</button>'+x.qty+' copies<button onclick="adjust('+i+',1)">+</button></div></article>':'').join('')||'<p>No cards here yet.</p>'}
 function adjust(i,n){let x=db.items[i];if(x.qty===1&&n<0){if(!confirm('Remove last copy?'))return;db.items.splice(i,1)}else x.qty+=n;save();render()}
 function wishID(k){return focusKey==='151'?k:lang+':'+sid+':'+k}function hunt(){let w=db.wish;$('list').innerHTML=Object.keys(cards).filter(k=>!own.has(k)&&(cards[k]+' '+k).toLowerCase().includes($('q').value.toLowerCase())).sort((a,b)=>w.includes(wishID(b))-w.includes(wishID(a))).map(k=>'<article class=row>'+esc('#'+k+' '+cards[k])+'<button aria-label="Toggle favourite '+k+'" data-n="'+esc(k)+'" onclick="star(this.dataset.n)">'+(w.includes(wishID(k))?'★':'☆')+'</button></article>').join('')}
 function star(k){k=wishID(String(k));db.wish=db.wish.includes(k)?db.wish.filter(i=>i!==k):[...db.wish,k];save();hunt()}
@@ -141,5 +141,52 @@ async function compare(){
  }catch{el.append('Details unavailable. Try again online.')}
  }))
  if(id===cycle&&hp.length===2&&hp.every(Number.isFinite))$('gap').textContent=hp[0]===hp[1]?'Same HP':pair[hp[0]>hp[1]?0:1].v+' has '+Math.abs(hp[0]-hp[1])+' more HP.'
+}
+let checking=false
+function badge(x,i){
+ let r=typeof x.rarity==='string'?x.rarity:'Rarity not checked'
+ let note=({'Common':'A regular find','Uncommon':'A little harder to pull','Rare':'A rare pull','Illustration Rare':'Special artwork','Special illustration rare':'Special artwork and a rare pull','Promo':'A special release'})[r]||''
+ return '<p style="color:#abf7d5"><b>✦ '+esc(r)+'</b> '+esc(note)+'</p>'+(fresh(x)?'<p>'+esc(money(x.price*x.qty))+' CAD for '+x.qty+(x.price>=2000?' · Check with a grown-up before trading!':'')+'</p>':'')+'<p>'+esc(x.lookupNote||'')+'</p><button onclick="appraise('+i+')">Check rarity &amp; value</button>'
+}
+async function appraise(index){
+ if(checking)return
+ checking=true
+ let batch=index===undefined?db.items.slice():[db.items[index]],requests=new Map(),fx
+ const get=url=>fetch(url,{signal:AbortSignal.timeout(8500)}).then(r=>{if(!r.ok)throw Error();return r.json()})
+ const recent=d=>Date.parse(today)-Date.parse(d)>=0&&Date.parse(today)-Date.parse(d)<=604800000
+ try{
+ for(let [j,x] of batch.entries()){
+ if($('progressValue'))$('progressValue').textContent='Checking '+(j+1)+' of '+batch.length+'…'
+ if(!db.items.includes(x))continue
+ x.lookupNote='No exact match. Check the set and number.'
+ try{
+ let m=x.set==='151'?['','EN','sv03.5']:/^([A-Z-]+) · .* \[([^\]]+)\]$/.exec(x.set)
+ if(!m)continue
+ let language=m[1].toLowerCase(),setId=m[2],rows=packs[language]?.[1]?.[setId]
+ let hits=rows?.filter(([n,v])=>key(n)===x.num&&v===x.name)
+ if(hits?.length!==1)continue
+ let id=setId+'-'+hits[0][0],url='https://api.tcgdex.net/v2/'+language+'/cards/'+encodeURIComponent(id)
+ if(!requests.has(url))requests.set(url,get(url))
+ let card=await requests.get(url)
+ if(card.id!==id||card.name!==x.name)continue
+ x.rarity=card.rarity||'Rarity unavailable'
+ x.lookupNote='No matching market price. That doesn’t mean $0.'
+ let variant={Regular:'normal',Holo:'holofoil','Reverse holo':'reverse-holofoil'}[x.finish],q=card.pricing?.tcgplayer,usd=q?.[variant]?.marketPrice,date=q?.updated?.slice(0,10)
+ if(language!=='en'||!variant||q?.unit!=='USD'||!(usd>0)||!recent(date))continue
+ fx??=get('https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1')
+ let rate=(await fx).observations.at(-1),v=Number(rate.FXUSDCAD.v)
+ if(!(v>0)||!recent(rate.d))continue
+ let cents=Math.round(100*usd*v)
+ if(cents<1)continue
+ let src='TCGplayer via TCGdex '+id+' '+variant+' · BoC '+v+' '+rate.d
+ if(x.cond!=='Near mint'||(x.price&&!x.source.startsWith('TCGplayer via TCGdex '))){
+ x.lookupNote=money(cents)+' CAD market reference · '+date+' · '+src+'. Not adjusted for wear. Saved value unchanged.';continue}
+ x.price=cents;x.date=date;x.source=src;x.lookupNote='Market estimate, not a guaranteed sale.'
+ }catch{x.lookupNote='Lookup unavailable. Try again later.'}
+ finally{if(j%10===9)save()}
+ }
+ save()
+ if(tab===0){let query=$('q').value;render(0);$('q').value=query;binder();$('progressValue').textContent='Checked '+batch.length+' entries.'}
+ }finally{checking=false}
 }
 </script></html>
