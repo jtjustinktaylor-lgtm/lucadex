@@ -84,6 +84,7 @@ trade=function(){
  if(warnings.length){note.prepend('⚠ '+warnings.join(' ')+' ');note.style.color='#ffda86'}else note.style.color=''
 }
 function frame(im){
+ if(Math.abs(im.width/im.height-.716)<.022)return im
  const c=document.createElement('canvas'),w=c.width=320,h=c.height=Math.round(320*im.height/im.width),ctx=c.getContext('2d')
  if(h<300||h>640)return im
  ctx.drawImage(im,0,0,w,h)
