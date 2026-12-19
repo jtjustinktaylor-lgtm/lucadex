@@ -1,0 +1,145 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>LucaDex</title>
+<style>
+*{box-sizing:border-box}body{background:#090d1c;color:#f2f5ff;font:16px/1.45 system-ui;margin:auto;padding:20px;max-width:760px}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:6px}header{font-size:25px;font-weight:900;letter-spacing:-1px}small,summary{font:700 12px monospace;letter-spacing:1px}#pass{position:relative;overflow:hidden;background:linear-gradient(125deg,#adfddb,#86d8ff 36%,#d4b0ff 65%,#ffdeae);color:#10122c;padding:22px;margin:20px 0;border-radius:22px;box-shadow:inset 0 0 0 2px #ffffff77}#pass:after{content:'';position:absolute;inset:0;background:repeating-radial-gradient(circle at 100% 5%,transparent 0 6px,#fff4 7px 8px);pointer-events:none}#pass>*{position:relative;z-index:1}h1{font-size:42px;letter-spacing:-2px;margin:20px 0 0}h2{letter-spacing:-1px;margin-bottom:6px}button,input,select{font:inherit;min-width:0;max-width:100%;padding:12px;border:1px solid #475072;background:#171d35;color:white;border-radius:12px}button,summary{cursor:pointer}button{font-weight:700}input,select{display:block;width:100%;margin:5px 0 12px}button.active,.primary{background:#abf7d5;color:#10122c}nav button{font-size:14px;padding:12px 6px;flex:1}article,details{padding:16px;border-radius:16px;background:#141a30;margin:12px 0;overflow-wrap:anywhere}a{color:#a9f4e0}p{margin:8px 0 14px}#list button{font-size:14px}progress{width:100%;accent-color:#121a37}label{display:block}#hint,footer{color:#a8b5d7;font-size:14px}footer{margin-top:25px}img{max-width:100%;max-height:220px}summary{padding:6px}button:focus-visible{outline:3px solid orange}
+#matches button{width:100%;text-align:left;margin-bottom:6px}#matches{max-height:38vh;overflow:auto;margin-bottom:12px}</style>
+<header><svg width="55" height="38" viewBox="0 0 62 40" aria-label="LD"><path fill="#affce0" d="M9 2H20L13 28H26L23 38H0Z"/><path fill="#bfa9ff" fill-rule="evenodd" d="M34 2H47C72 2 61 38 41 38H25ZM42 12L38 28H41C52 28 55 12 46 12Z"/></svg>LucaDex <small>BINDER / 02</small></header>
+<div id=pass><small>COLLECTOR PASSPORT · 151</small><h1 id=count></h1><div id=stats></div><progress id=bar max=207></progress><b id=rank></b></div>
+<label>Language edition<select id=language></select></label><label>Browse a set<select id=edition></select></label><input type=search id=finder placeholder="Search across sets · name, set or #" aria-label="Search selected language"><div id=matches></div><style>#matches{display:grid;grid-template-columns:1fr auto;gap:4px}#matches button{font-size:14px;margin:0}#duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#duo article{padding:9px;margin:6px 0;font-size:14px;background:#0a1126}#duo b{color:#abf7d5}#duo img{display:block;border-radius:7px;margin:auto}#duo p{margin:5px 0}textarea{width:100%;background:#10162c;color:white;border-radius:8px;font:inherit}nav{flex-wrap:wrap}#bank summary{color:#abf7d5}#timeline{max-height:200px;overflow:auto}</style>
+<div id=loading role=status>Opening the catalogue…</div>
+<details id=bank><summary>CARD LIBRARY · COMPARE TWO</summary><p>Search above and tap Compare +. A third pick replaces the oldest. Card details load from TCGdex.</p><div id=duo></div><div id=gap></div></details>
+<details ontoggle="if(this.open)historyView()"><summary>MEMORY · NOTES &amp; BACKUPS</summary><p>Saved on this browser only. Export before switching phones or clearing browser data.</p><label>Collecting goals<textarea id=notes maxlength=2000 onchange="db.notes=this.value;save()"></textarea></label><button onclick="backup()">Export copy</button><label>Restore from file<input type=file accept=".json" onchange="restore(this)"></label><div id=timeline></div></details>
+<nav></nav><div id=view></div><div id=msg role=status></div>
+<footer>Saved in this browser only. Estimates in CAD. <a href="https://tcgdex.net">TCGdex · 145,060 language entries</a> · Unofficial collector tool.</footer>
+<script>const packs={},counts={"de": [21062, 169], "en": [23919, 217], "es-mx": [1804, 12], "es": [17110, 130], "fr": [22349, 199], "id": [2788, 21], "it": [15874, 115], "ja": [13361, 124], "ko": [239, 3], "pt-br": [1124, 8], "pt": [14196, 93], "th": [2921, 29], "zh-cn": [877, 8], "zh-tw": [7436, 83]}</script><script>let cards={}</script><script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),money=n=>'$'+(n/100).toFixed(2),today=new Date().toISOString().slice(0,10)
+let db=JSON.parse(localStorage.lucadexV2||'{"items":[],"wish":[]}'),tab=0,own,scan=0
+function save(){try{record();if(document.getElementById('bank').open)compare();localStorage.lucadexV2=JSON.stringify(db)}catch{$('msg').textContent='Storage unavailable. Changes are temporary.'}}
+function fresh(x){return x.price>0&&x.date&&x.date<=today&&Date.parse(today)-Date.parse(x.date)<=2592e6}
+function render(t=tab){tab=t;scan++;let a=db.items;own=new Set(a.filter(x=>x.set===focusKey).map(x=>x.num));let qty=a.reduce((s,x)=>s+x.qty,0),priced=a.filter(fresh)
+$('count').textContent=own.size+' / '+Object.keys(cards).length;$('bar').value=own.size;$('stats').textContent=qty+' cards · '+a.reduce((s,x)=>s+x.qty-1,0)+' extra copies';$('rank').textContent=own.size===Object.keys(cards).length?'All listed numbers':qty>=10?'Binder builder':qty?'First catch':'Ready for card #1'
+document.querySelector('nav').innerHTML=['Binder','Add card','Hunt','Trade'].map((n,i)=>'<button class="'+(t===i?'active':'')+'" onclick="render('+i+')">'+n+'</button>').join('')
+$('view').innerHTML=[
+'<h2>My binder</h2><p>'+(priced.length?money(priced.reduce((s,x)=>s+x.price*x.qty,0))+' CAD · '+priced.length+' of '+a.length+' entries priced':'No current prices yet')+'</p><input id=q placeholder="Find a card or number" aria-label="Search binder" oninput="binder()"><div id=list></div><button class=primary onclick="render(1)">+ Add a card</button><p><button onclick="backup()">Export binder</button></p>',
+'<h2>Add a card</h2><details><summary>READ PHOTO · BETA</summary><p>Use a close photo of the collector number. Check the set and finish yourself.</p><input type=file accept="image/*" id=pic onchange="readPhoto(this)"><img id=img alt=""><p id=hint></p></details><form id=f onsubmit="add(event)"><label>Set<select id=set onchange="suggest()"><option value="151">'+esc(focusKey)+'</option><option value="other">Other set / language</option></select></label><input hidden style="display:none" id=other placeholder="Set and language" aria-label="Other set and language"><label>Collector number<input required id=num placeholder="e.g. 025/165" oninput="suggest()"></label><label>Card name<input required id=name></label><label>Finish / variant<input required id=finish list=types placeholder="Check the foil pattern"><datalist id=types><option>Regular<option>Holo<option>Reverse holo<option>Special illustration</datalist></label><label>Condition<select id=cond><option>Unchecked<option>Near mint<option>Light play<option>Moderate play<option>Heavy play<option>Damaged</select></label><label>Copies<input id=qty type=number min=1 max=999 required value=1></label><a id=sold target=_blank rel=noopener>Check sold listings ↗</a><button type=button onclick="quoteCAD()">Check CAD market price</button><p id=market role=status></p><label>Optional CAD per copy<input id=price type=number min=.01 step=.01></label><label>Price checked<input id=date type=date max='+today+' value='+today+'></label><label>Price source<input id=source placeholder="e.g. eBay sold, ungraded"></label><button class=primary>Confirm and save</button></form>',
+'<h2>Hunt list · '+esc(focusKey)+'</h2><p>Star a missing card to move it to the top.</p><input id=q aria-label="Search missing cards" placeholder="Search missing cards" oninput="hunt()"><div id=list></div>',
+'<h2>Check a trade</h2><p>Choose an extra copy to offer. Check the exact variant and condition on both sides.</p><label>My extra<select id=give onchange="trade()"><option value="">Choose card</option>'+a.map((x,i)=>x.qty>1?'<option value="'+i+'">'+esc(x.name+' #'+x.num+' · '+x.finish+' · '+x.cond)+'</option>':'').join('')+'</select></label><label>Other card and condition<input id=theirs oninput="trade()"></label><label>Other card’s recent sold price (CAD)<input type=number id=offer min=.01 step=.01 oninput="trade()"></label><p id=diff>Missing prices are never counted as zero.</p>'
+][t];if(!t)binder();if(t===2)hunt();if(t===1){suggest();$('f').oninput=link;link()}}
+function link(){let q=['Pokemon',$('name').value,$('num').value,$('set').value==='151'?focusKey:$('other').value,$('finish').value,$('cond').value].join(' ');$('sold').href='https://www.ebay.ca/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw='+encodeURIComponent(q)}
+function suggest(){let ok=$('set').value==='151';$('other').style.display=ok?'none':'block';$('other').hidden=!ok;$('other').required=!ok;$('name').readOnly=ok;$('name').value=ok?cards[key($('num').value.trim().split('/')[0])]||'':'';link()}
+function add(e){e.preventDefault();let val=k=>$(k).value.trim(),std=val('set')==='151',n=val('num');if(std&&(!Object.hasOwn(cards,key(n.split('/')[0]))||cards[key(n.split('/')[0])]!==val('name')))return alert('Verify the selected card number and set.');let x={name:val('name'),set:std?focusKey:'Other: '+val('other'),num:std?key(n.split('/')[0]):n,finish:val('finish'),cond:val('cond'),qty:+val('qty'),price:Math.round(100*val('price')),date:val('date'),source:val('source')};if(x.price&&(!x.source||!x.date))return alert('Add price source and date.');let old=db.items.find(y=>['set','name','num','finish','cond'].every(k=>x[k].toLowerCase()===y[k].toLowerCase()));if(old){x.qty+=old.qty;if(!x.price)for(let k of ['price','source','date'])x[k]=old[k];Object.assign(old,x)}else db.items.push(x);if(std)db.wish=db.wish.filter(i=>i!==wishID(x.num));save();render(0)}
+function binder(){$('list').innerHTML=db.items.map((x,i)=>JSON.stringify(x).toLowerCase().includes($('q').value.toLowerCase())?'<article><b>'+esc(x.name+' #'+x.num)+'</b><p>'+esc(x.set+' · '+x.finish+' · '+x.cond)+'</p>'+esc(x.price?money(x.price)+' CAD each · '+x.source+' · '+x.date+(fresh(x)?'':' · Recheck price'):'Unpriced')+'<div class=row><button onclick="adjust('+i+',-1)">−</button>'+x.qty+' copies<button onclick="adjust('+i+',1)">+</button></div></article>':'').join('')||'<p>No cards here yet.</p>'}
+function adjust(i,n){let x=db.items[i];if(x.qty===1&&n<0){if(!confirm('Remove last copy?'))return;db.items.splice(i,1)}else x.qty+=n;save();render()}
+function wishID(k){return focusKey==='151'?k:lang+':'+sid+':'+k}function hunt(){let w=db.wish;$('list').innerHTML=Object.keys(cards).filter(k=>!own.has(k)&&(cards[k]+' '+k).toLowerCase().includes($('q').value.toLowerCase())).sort((a,b)=>w.includes(wishID(b))-w.includes(wishID(a))).map(k=>'<article class=row>'+esc('#'+k+' '+cards[k])+'<button aria-label="Toggle favourite '+k+'" data-n="'+esc(k)+'" onclick="star(this.dataset.n)">'+(w.includes(wishID(k))?'★':'☆')+'</button></article>').join('')}
+function star(k){k=wishID(String(k));db.wish=db.wish.includes(k)?db.wish.filter(i=>i!==k):[...db.wish,k];save();hunt()}
+function trade(){let x=db.items[$('give').value],n=Math.round($('offer').value*100);$('diff').textContent=x&&fresh(x)&&n>0&&$('theirs').value.trim()?'The other card is '+money(Math.abs(n-x.price))+' CAD '+(n>=x.price?'higher':'lower')+' based on your estimates. Review together before trading.':'Need two current prices (within 30 days) and both card details.'}
+function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='LucaDex.json';a.click()}
+async function readPhoto(el){let file=el.files[0];if(!file)return;let id=++scan,w; $('img').src=URL.createObjectURL(file);$('hint').textContent='Reading locally…';try{if(!window.Tesseract)await new Promise((ok,no)=>{let a=document.createElement('script');a.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';a.onload=ok;a.onerror=no;document.head.append(a)});w=await Tesseract.createWorker('eng');let r=await w.recognize(file);if(id!==scan)return;let m=r.data.text.match(/\b(\d{1,3})\s*\/\s*(\d{2,3})\b/);$('hint').textContent=m?'Possible number: '+m[0]+' · Verify before saving.':'No clear number. Enter it below.';if(m){$('num').value=m[1]+'/'+m[2];suggest()}}catch{if(id===scan)$('hint').textContent='Enter the number manually.'}finally{if(w)await w.terminate()}}
+</script>
+<script>const langs={en:'English',fr:'French',ja:'Japanese',de:'German',es:'Spanish','es-mx':'Spanish (Mexico)',it:'Italian',pt:'Portuguese','pt-br':'Brazilian Portuguese',ko:'Korean',th:'Thai',id:'Indonesian','zh-cn':'Simplified Chinese','zh-tw':'Traditional Chinese'}
+let lang='en',sid='sv03.5',focusKey='',printing={},wanted=[],pending=0
+const packLabel=(l,k)=>l==='en'&&k==='sv03.5'?'151':l.toUpperCase()+' · '+packs[l][0][k]+' ['+k+']'
+function selectSet(k,t=0){
+ sid=k;focusKey=packLabel(lang,k);let rows=packs[lang][1][k]
+ printing=Object.fromEntries(rows.map(([n])=>[key(n),n]));cards=Object.fromEntries(rows.map(([n,v])=>[key(n),v]))
+ $('edition').value=k;$('pass').querySelector('small').textContent=lang.toUpperCase()+' / '+packs[lang][0][k];$('bar').max=rows.length
+ $('finder').value='';$('matches').replaceChildren();localStorage.lucadexFocus=JSON.stringify([lang,k]);render(t)
+}
+function key(n){return /^\d+$/.test(n)?String(Number(n)):n}
+function loadPack(l,k){
+ let id=++pending;function show(){
+ if(id!==pending)return;lang=l;$('language').value=l;let [names,rows]=packs[l]
+ $('edition').replaceChildren(...Object.keys(rows).sort((a,b)=>names[a].localeCompare(names[b])).map(s=>new Option(names[s]+' · '+s+' ('+rows[s].length+')',s)))
+ selectSet(rows[k]?k:Object.keys(rows)[0]);$('msg').textContent=''
+ }
+ if(packs[l])return show();let script=document.createElement('script');script.src='cards-'+l+'.js';script.onload=show;script.onerror=()=>{$('language').value=lang;$('msg').textContent='Unable to load edition. Previous set retained.'};document.head.append(script)
+}
+function find(limit=30){
+ let q=$('finder').value.trim().toLowerCase(),out=$('matches');out.replaceChildren();if(!q)return
+ let [names,rows]=packs[lang],hits=0
+ for(let [k,rr] of Object.entries(rows))for(let [n,v] of rr){
+ if(!q.split(/\s+/).every(w=>(v+' '+names[k]+' '+k+' '+n).toLowerCase().includes(w.replace(/^#/,''))))continue
+ if(++hits>limit){let more=document.createElement('button');more.textContent='Show 30 more';more.onclick=()=>find(limit+30);out.append(more);return}
+ let b=document.createElement('button');b.textContent=v+' · '+names[k]+' #'+n+' ('+k+')';b.onclick=()=>{selectSet(k,1);$('num').value=n;suggest();$('f').scrollIntoView()};out.append(b);let c=document.createElement('button');c.textContent='Compare +';c.onclick=()=>pin({l:lang,s:k,n,v});out.append(c)}
+ if(!hits)out.textContent='No match in this edition. Try another language or add manually.'
+}
+$('language').replaceChildren(...Object.keys(langs).map(l=>new Option(langs[l]+' · '+counts[l][0].toLocaleString(),l)))
+$('language').onchange=e=>loadPack(e.target.value,sid);$('edition').onchange=e=>selectSet(e.target.value);$('finder').oninput=()=>find()
+let [l,k]=JSON.parse(localStorage.lucadexFocus||'["en","sv03.5"]');startCatalogue()
+
+let quoteId=0,auto=false
+function invalidate(){
+ quoteId++
+ if(!$('market'))return
+ $('market').textContent=''
+ if(auto){$('price').value=$('source').value='';$('date').value=today;auto=false}
+}
+document.addEventListener('input',e=>{
+ if(['num','set','finish','cond','name','edition','language'].includes(e.target.id))invalidate()
+ if(['price','source','date'].includes(e.target.id)){quoteId++;auto=false;if($('market'))$('market').textContent=''}
+})
+async function quoteCAD(){
+ const el=$('market'),n=$('num').value.trim().split('/'),num=printing[key(n[0])],id=sid+'-'+num,variant={Regular:'normal',Holo:'holofoil','Reverse holo':'reverse-holofoil'}[$('finish').value],name=$('name').value
+ const token=++quoteId
+ if(lang!=='en'||!num||!variant||$('set').value!=='151'||$('cond').value!=='Near mint'){el.textContent='Choose an English set, number, regular/holo/reverse holo and Near mint. For other copies use sold listings.';return}
+ el.textContent='Checking exact printing and exchange rate…'
+ try{
+ const get=async url=>{let r=await fetch(url,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();return r.json()}
+ let [card,fx]=await Promise.all([get('https://api.tcgdex.net/v2/en/cards/'+encodeURIComponent(id)),get('https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1')])
+ let q=card.pricing.tcgplayer,usd=q[variant].marketPrice,d=q.updated.slice(0,10),rate=fx.observations.at(-1),v=Number(rate.FXUSDCAD.v)
+ if(token!==quoteId||el!==$('market'))return
+ if(card.id!==id||card.name!==name||n.length>2||(n.length===2&&Number(n[1])!==card.set.cardCount.official)||q.unit!=='USD'||!(usd>0&&v>0)||![d,rate.d].every(x=>Date.parse(today)-Date.parse(x)>=0&&Date.parse(today)-Date.parse(x)<=7*864e5))throw Error()
+ let cad=(usd*v).toFixed(2)
+ el.textContent='CA$'+cad+' • TCGplayer market US$'+usd+' ('+d+'), Bank of Canada '+v+' ('+rate.d+'). Estimate only. '
+ let btn=document.createElement('button');btn.type='button';btn.textContent='Use estimate';btn.onclick=()=>{if(token!==quoteId)return;$('price').value=cad;$('date').value=d;$('source').value='TCGplayer via TCGdex '+id+' '+variant+' · BoC '+v+' '+rate.d;auto=true;btn.remove()};el.append(btn)
+ }catch{if(token===quoteId)el.textContent='No recent verified quote. Check set, number and sold listings.'}
+}
+
+async function startCatalogue(){
+ try{
+ let parts=await Promise.all(Array.from({length:21},async(_,i)=>{let r=await fetch('catalog'+i+'.bin');if(!r.ok)throw Error();return r.arrayBuffer()}))
+ let data=await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+ for(let [code,[count]] of Object.entries(counts))if(Object.values(data[code][1]).flat().length!==count)throw Error()
+ Object.assign(packs,data);loadPack(counts[l]?l:'en',k);$('loading').textContent='145,060 printings · 14 languages';historyView();if(db.pair?.length)compare()
+ }catch(e){$('loading').textContent='Could not load catalogue. Reload in current Safari or Chrome.';console.error(e)}
+}
+function record(){
+ let a=db.items,summary=a.reduce((s,x)=>s+x.qty,0)+' cards · '+db.wish.length+' wanted · '+money(a.filter(fresh).reduce((s,x)=>s+x.qty*x.price,0))+' CAD priced'
+ db.log=db.log||[]
+ if(db.log[0]?.summary!==summary)db.log=[{time:new Date().toLocaleString(),summary},...db.log].slice(0,100)
+}
+function historyView(){
+ $('notes').value=db.notes||''
+ $('timeline').innerHTML='<b>Binder changes · newest first</b>'+(db.log||[]).map(x=>'<p>'+esc(x.time)+'<br>'+esc(x.summary)+'</p>').join('')
+}
+async function restore(el){
+ try{
+ let a=JSON.parse(await el.files[0].text())
+ if(!a.items.every(x=>['name','set','num','finish','cond','date','source'].every(j=>typeof x[j]==='string')&&Number.isSafeInteger(x.qty)&&x.qty>0&&Number.isSafeInteger(x.price)&&x.price>=0)||!a.wish.every(y=>typeof y==='string')||!Array.isArray(a.log||[])||!(a.log||[]).every(x=>typeof x?.summary==='string'&&typeof x.time==='string'))throw Error()
+ if(confirm('Replace this binder with '+a.items.length+' saved entries?')){db={items:a.items,wish:a.wish,notes:String(a.notes||''),log:a.log||[]};save();historyView();render(0);compare()}
+ }catch{alert('Cannot read this backup. Use a LucaDex JSON export.')}finally{el.value=''}
+}
+function pin(x){
+ db.pair=[...(db.pair||[]).filter(y=>y.l!==x.l||y.s!==x.s||y.n!==x.n),x].slice(-2)
+ save();$('bank').open=true;compare();$('bank').scrollIntoView({block:'nearest'})
+}
+let cycle=0
+async function compare(){
+ let id=++cycle,box=$('duo');box.replaceChildren();$('gap').textContent=''
+ let pair=db.pair||[]
+ let hp=await Promise.all(pair.map(async(x,i)=>{
+ let el=document.createElement('article');box.append(el)
+ let title=packLabel(x.l,x.s),owned=db.items.filter(y=>y.set===title&&y.num===key(x.n))
+ el.innerHTML='<b>'+esc(x.v)+'</b><p>'+esc(title)+' #'+esc(x.n)+'</p><button>Remove</button><p>'+ (owned.map(y=>esc(y.qty+' × '+y.finish+' · '+y.cond)+' '+(fresh(y)?money(y.price)+' CAD':'')).join('<br>')||'Not in binder')+'</p>'
+ el.querySelector('button').onclick=()=>{db.pair.splice(i,1);save();compare()}
+ try{
+ let r=await fetch('https://api.tcgdex.net/v2/'+x.l+'/cards/'+encodeURIComponent(x.s+'-'+x.n),{signal:AbortSignal.timeout(10000)})
+ let c=await r.json();if(!r.ok||c.id!==x.s+'-'+x.n)throw Error()
+ if(c.image?.startsWith('https://assets.tcgdex.net/')){let im=new Image();im.alt=c.name;im.src=c.image+'/low.webp';im.onerror=()=>im.remove();el.append(im)}
+ for(let [label,value] of [['Rarity',c.rarity],['HP',c.hp],['Type',c.types?.join(', ')],['Stage',c.stage],['Artist',c.illustrator],['Moves',c.attacks?.map(a=>a.name+' '+(a.damage??'')).join(' · ')],['Weakness',c.weaknesses?.map(a=>a.type+' '+a.value).join(', ')],['Retreat',c.retreat],['Text',c.effect||c.description]]){
+ if(value!=null){let p=document.createElement('p');p.textContent=label+': '+value;el.append(p)}}
+ return c.hp
+ }catch{el.append('Details unavailable. Try again online.')}
+ }))
+ if(id===cycle&&hp.length===2&&hp.every(Number.isFinite))$('gap').textContent=hp[0]===hp[1]?'Same HP':pair[hp[0]>hp[1]?0:1].v+' has '+Math.abs(hp[0]-hp[1])+' more HP.'
+}
+</script></html>
