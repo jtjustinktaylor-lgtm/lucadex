@@ -207,17 +207,17 @@ async function identify(f,w,box,run,lang){
  rank=50+artDiff(sig,signature(art))-bonus
  }
  }catch{}
- candidates.push({...x,d:rank,rarity:card.rarity})
+ candidates.push({...x,d:rank,market:card.pricing?.tcgplayer,rarity:card.rarity})
  }return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
  let ref=signature(pic),d=artDiff(sig,ref)
  let sim=correlation(sample(pic))
- if(sim>.61)fallback.push({...x,pic,rarity:card.rarity,d:35-30*sim,sim,weak:true})
+ if(sim>.61)fallback.push({...x,pic,market:card.pricing?.tcgplayer,rarity:card.rarity,d:35-30*sim,sim,weak:true})
  if(skip)return
  // Compare the illustration band independently of foil and text.
  let band=artDiff(sig.slice(108,252),ref.slice(108,252))
  if(hits.length)d=.7*d+.3*band
- if(lang==='en'&&d>30&&d<=39&&hits.some(t=>t.length>=10)&&card.image)candidates.push({...x,d:60+d-bonus,pic,rarity:card.rarity,weak:true})
- else if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99-bonus,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,rarity:card.rarity})
+ if(lang==='en'&&d>30&&d<=39&&hits.some(t=>t.length>=10)&&card.image)candidates.push({...x,d:60+d-bonus,pic,market:card.pricing?.tcgplayer,rarity:card.rarity,weak:true})
+ else if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99-bonus,market:card.pricing?.tcgplayer,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,market:card.pricing?.tcgplayer,rarity:card.rarity})
  }))
  }
  if(run!==mixRun||turn!==serial)return
@@ -239,8 +239,20 @@ async function identify(f,w,box,run,lang){
  else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:'',rarity:x.rarity})
  db.wish=db.wish.filter(y=>y!==(set==='151'?num:lang+':'+x.set+':'+num));save()
  if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(prev);alert('Not saved. Export a backup first.');return}
- box.textContent='Saved '+x.v+' #'+x.num+' · '+set+' · '+finish.value+' · '+condition.value;render(0)
+ if(box.id==='lensReview')$('lensNote').textContent='Saved. Swap cards, then tap Next card.';box.textContent='Saved '+x.v+' #'+x.num+' · '+set+' · '+finish.value+' · '+condition.value;render(0)
  };out.append(button)
+ if(box.id==='lensReview'){
+ let info=document.createElement('p');out.append(info)
+ info.textContent=(x.rarity||'Rarity unknown')+' · CAD estimate unavailable'
+ let q=x.market
+ if(!x.special&&lang==='en'&&q?.unit==='USD'){
+ fetch('https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1',{signal:AbortSignal.timeout(6000)}).then(r=>r.json()).then(data=>{
+ let rate=Number(data.observations.at(-1).FXUSDCAD.v)
+ let values=['normal','holofoil','reverse-holofoil'].map(k=>q[k]?.marketPrice*rate).filter(v=>Number.isFinite(v)&&v>0)
+ if(values.length)info.textContent=(x.rarity||'Rarity unknown')+' · CA$'+Math.min(...values).toFixed(2)+(Math.max(...values)>Math.min(...values)?' to $'+Math.max(...values).toFixed(2):'')+' by finish · TCGplayer '+(q.updated||'').slice(0,10)
+ }).catch(()=>{})
+ }
+ }
  }
  }
  titleInput.oninput=input.oninput=()=>{serial++;out.replaceChildren()};go.onclick=match
@@ -430,5 +442,92 @@ drawValue()
    if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(before);return alert('Could not save. Check storage.')}
    render(0);historyView();alert('Saved '+total+' copies.')
   }catch{alert('Could not merge. Choose a LucaDex JSON backup.')}finally{picker.value=''}
+ }
+}
+
+{
+ const panel=document.createElement('details')
+ panel.id='quickLens'
+ panel.innerHTML=`<summary style="color:#abf7d5">LIVE CARD SCANNER · BETA</summary>
+ <p>One upright card at a time. Fill the outline and hold still. Images stay on this device. Card references load from TCGdex.</p>
+ <select id="lensLang" aria-label="Printed language"><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option></select>
+ <button id="openLens">Open camera</button>
+ <div id="lensStage" hidden style="position:relative;width:min(100%,36vh);aspect-ratio:3/4;margin:10px auto;background:#080b15;border-radius:16px;overflow:hidden">
+ <video playsinline muted autoplay id="cardFeed" style="object-fit:cover;width:100%;height:100%;display:block;max-height:none"></video>
+ <div style="position:absolute;inset:6% 8%;border:2px solid #83ffcf;border-radius:12px;box-shadow:0 0 0 80px #05091866"></div></div>
+ <p id="lensNote" role="status"></p><button hidden id="snapCard">Scan now</button> <button hidden id="closeLens">Stop camera</button>
+ <article id="lensReview"></article><button hidden id="againLens">Next card / retry</button>`
+ mixPanel.before(panel)
+ const video=$('cardFeed'),status=$('lensNote'),box=$('lensReview'),stage=$('lensStage')
+ let active=false,timer,phase,worker,epoch=0
+ const oldStop=stopLive
+ stopLive=function(...args){
+ if(active){
+ active=false;epoch++;mixRun++;clearInterval(timer);worker?.terminate();worker=null;video.srcObject=null
+ stage.hidden=$('snapCard').hidden=$('closeLens').hidden=$('againLens').hidden=true
+ $('openLens').hidden=$('lensLang').disabled=false;box.replaceChildren();status.textContent='Camera off.'
+ }
+ oldStop(...args)
+ }
+ panel.ontoggle=()=>{if(!panel.open&&active)stopLive()}
+ $('closeLens').onclick=()=>stopLive()
+ function shot(w){
+ const c=document.createElement('canvas'),v=video.videoWidth,h=video.videoHeight
+ if(!v||!h)throw Error()
+ const sw=Math.min(v,h*.75),sh=sw/.75
+ c.width=w;c.height=Math.round(w/.75)
+ c.getContext('2d').drawImage(video,(v-sw)/2,(h-sh)/2,sw,sh,0,0,c.width,c.height)
+ return c
+ }
+ function ready(){
+ if(!active||!worker)return
+ clearInterval(timer);phase='aim';box.replaceChildren();stage.hidden=$('snapCard').hidden=false;$('againLens').hidden=true
+ status.textContent='Align the card. Hold still or tap Scan now.'
+ let prior,steady=0,start=Date.now()
+ timer=setInterval(()=>{
+ if(phase!=='aim'||video.readyState<2)return
+ const data=shot(48).getContext('2d').getImageData(0,0,48,64).data
+ let delta=0,edges=0
+ for(let y=6;y<58;y++)for(let x=6;x<42;x++){
+ let i=4*(48*y+x)+1
+ delta+=Math.abs(data[i]-(prior?.[i]??0))
+ if(Math.abs(data[i]-data[i+4])+Math.abs(data[i]-data[i+192])>40)edges++
+ }
+ prior=data;steady=delta<8500&&edges>90?steady+1:0
+ if(steady>=4&&Date.now()-start>1700)snap()
+ },300)
+ }
+ async function snap(){
+ if(!active||phase!=='aim')return
+ const token=epoch,run=++mixRun;phase='reading';clearInterval(timer);$('snapCard').hidden=true
+ status.textContent='Reading card and comparing artwork…'
+ try{
+ let file=await new Promise(resolve=>shot(Math.min(1200,video.videoWidth)).toBlob(resolve,'image/jpeg',.95))
+ if(token!==epoch)return
+ stage.hidden=true
+ await identify(file,worker,box,run,$('lensLang').value)
+ if(token!==epoch)return
+ status.textContent='Check set, number, finish and condition. Tap Add only for a match.'
+ }catch{if(token===epoch)status.textContent='Could not read that frame. Retry or use Mixed Singles.'}
+ if(token===epoch){phase='review';$('againLens').hidden=false}
+ }
+ $('againLens').onclick=ready;$('snapCard').onclick=snap
+ $('openLens').onclick=async()=>{
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){status.textContent='Open in Safari or Chrome, or use Mixed Singles below.';return}
+ if(!packs[$('lensLang').value]){status.textContent='Catalogue loading. Try again shortly.';return}
+ stopLive();active=true;let token=++epoch;phase='opening'
+ $('openLens').hidden=$('lensLang').disabled=true;$('closeLens').hidden=false;status.textContent='Opening camera…'
+ try{
+ const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}})
+ if(token!==epoch){stream.getTracks().forEach(t=>t.stop());return}
+ camStream=stream;video.srcObject=stream;stage.hidden=false;await video.play()
+ if(token!==epoch)return
+ status.textContent='Preparing reader…'
+ if(!window.Tesseract)await new Promise((ok,no)=>{let s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.append(s)})
+ if(token!==epoch)return
+ const w=await Tesseract.createWorker('eng')
+ if(token!==epoch){w.terminate();return}
+ worker=w;ready()
+ }catch(e){if(token===epoch){stopLive();status.textContent=e.name==='NotAllowedError'?'Allow camera access in Safari or Chrome, or use Mixed Singles below.':'Camera or reader unavailable. Try Mixed Singles below.'}}
  }
 }
