@@ -72,8 +72,14 @@ async function identify(f,w,box,run,lang){
  let i=(40*y+x)*4,r=scene[i],g=scene[i+1],b=scene[i+2]
  if(r>75&&r>g*1.55&&g>b*1.35&&r-b>54)orange++
  }
- let detail=await details();name+=' '+detail.extra
- if(detail.words.length<35){
+ const live=box.id==='lensReview'
+ if(live&&!n){
+ let digits=(await w.recognize(crop(.02,.915,.38,.075,880,165))).data.text
+ n=digits.match(/\b((?:GG|TG)?\d{1,3})\s*\/\s*\d{2,3}/i)?.[1]
+ }
+ let fast=live&&n&&Object.values(packs[lang][1]).some(list=>list.some(([num,v])=>key(num)===key(n)&&norm(v).length>=4&&name.includes(norm(v))))
+ let detail=fast?{words:'',extra:''}:await details();name+=' '+detail.extra
+ if(!fast&&detail.words.length<35){
  for(let y of [.575,.59,.61,.63]){
  let line=crop(.28,y,.54,.06,620,96)
  detail.words+=' '+norm((await w.recognize(line)).data.text)
@@ -171,7 +177,7 @@ async function identify(f,w,box,run,lang){
  let uncertain=q&&!edited&&!rows.some(x=>key(x.num)===q)
  if(uncertain){input.value='';q=''}
  if(!edited&&q&&rows.some(x=>key(x.num)===q)&&q.length>=2)rows=rows.filter(x=>key(x.num)===q)
- if(turn===1&&!second&&(!rows.length||rows[0]?.fuzzy||rows.length>20||detail.words.length<35)){
+ if(!fast&&turn===1&&!second&&(!rows.length||rows[0]?.fuzzy||rows.length>20||detail.words.length<35)){
  second=true
  await w.setParameters({tessedit_pageseg_mode:'11'})
  let full=(await w.recognize(f)).data.text
@@ -183,13 +189,27 @@ async function identify(f,w,box,run,lang){
  let strong=rows.filter(x=>commonMoves[x.set+'-'+x.num]?.some(t=>t.length>=8&&detail.words.includes(t)))
  if(strong.length)rows=strong
  }
+ if(live&&q&&edited&&titleInput.value.trim()&&rows.length===1&&!check.checked){
+ const x=rows[0];out.replaceChildren()
+ let b=document.createElement('button')
+ b.textContent='Confirm manual match: '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num
+ b.onclick=()=>{if(!b.isConnected||check.checked)return;let set=packLabel(lang,x.set),num=key(x.num)
+ if(!confirm('Save this manually entered set and number?'))return
+ const prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
+ if(old)old.qty++;else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:''})
+ save();if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(prev);alert('Could not save.');return}
+ box.textContent='Saved '+x.v+' #'+x.num;$('lensNote').textContent='Saved. Tap Next card.';render(0)}
+ out.append(b);return
+ }
  if(!rows.length||rows.length>80){out.textContent='Enter the printed name and number, then tap Check number.';return}
  out.textContent='Comparing artwork…'
  let candidates=[],fallback=[]
- for(let j=0;j<rows.length;j+=3){
+ const stride=live?6:3,deadline=Date.now()+9500
+ for(let j=0;j<rows.length;j+=stride){
+ if(live&&Date.now()>deadline){out.textContent='Too many printings or slow connection. Enter the printed number and tap Check number.';return}
  if(run!==mixRun||serial!==turn)return
- out.textContent='Comparing '+Math.min(j+3,rows.length)+' of '+rows.length+' printings…'
- await Promise.allSettled(rows.slice(j,j+3).map(async x=>{
+ out.textContent='Comparing '+Math.min(j+stride,rows.length)+' of '+rows.length+' printings…'
+ await Promise.allSettled(rows.slice(j,j+stride).map(async x=>{
  let id=x.set+'-'+x.num,r=await fetch('https://api.tcgdex.net/v2/'+lang+'/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(7000)}),card=await r.json()
  if(card.id!==id||card.name!==x.v)return
  let moves=[...(card.attacks||[]),...(card.abilities||[])].map(a=>norm(a.name||'')).filter(t=>t.length>=4)
@@ -208,7 +228,7 @@ async function identify(f,w,box,run,lang){
  }
  }catch{}
  candidates.push({...x,d:rank,market:card.pricing?.tcgplayer,rarity:card.rarity})
- }return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
+ }return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await Promise.race([pic.decode(),new Promise((_,reject)=>setTimeout(reject,5000))])
  let ref=signature(pic),d=artDiff(sig,ref)
  let sim=correlation(sample(pic))
  if(sim>.61)fallback.push({...x,pic,market:card.pricing?.tcgplayer,rarity:card.rarity,d:35-30*sim,sim,weak:true})
@@ -234,7 +254,7 @@ async function identify(f,w,box,run,lang){
  let set=x.special||packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
  if(x.special)button.append('Pumpkin stamp? Verify before adding · ');if(x.weak||x.fuzzy)button.append('Possible match, verify set · ');if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+(x.special||packs[lang][0][x.set])+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
  button.onclick=()=>{
- if(!button.isConnected||check.checked)return;if(x.special&&!confirm('Does the card have an orange pumpkin stamp? Reference image shows the base artwork.'))return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
+ if(!button.isConnected||check.checked)return;if(live&&!x.special&&!confirm('Does your card match '+x.v+' · '+set+' #'+x.num+'? Check the printed number and artwork.'))return;if(x.special&&!confirm('Does the card have an orange pumpkin stamp? Reference image shows the base artwork.'))return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
  if(old)old.qty++
  else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:'',rarity:x.rarity})
  db.wish=db.wish.filter(y=>y!==(set==='151'?num:lang+':'+x.set+':'+num));save()
@@ -449,10 +469,10 @@ drawValue()
  const panel=document.createElement('details')
  panel.id='quickLens'
  panel.innerHTML=`<summary style="color:#abf7d5">LIVE CARD SCANNER · BETA</summary>
- <p>One upright card at a time. Fill the outline and hold still. Images stay on this device. Card references load from TCGdex.</p>
+ <p>One upright card at a time. Fill the outline, let the text sharpen, then tap Scan now. Images stay on this device. Card references load from TCGdex.</p>
  <select id="lensLang" aria-label="Printed language"><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option></select>
- <button id="openLens">Open camera</button>
- <div id="lensStage" hidden style="position:relative;width:min(100%,36vh);aspect-ratio:3/4;margin:10px auto;background:#080b15;border-radius:16px;overflow:hidden">
+ <label><input type="checkbox" style="width:auto" id="autoAim"> Auto capture when steady</label><button id="openLens">Open camera</button>
+ <div id="lensStage" hidden style="position:relative;width:min(100%,42vh);aspect-ratio:3/4;margin:10px auto;background:#080b15;border-radius:16px;overflow:hidden">
  <video playsinline muted autoplay id="cardFeed" style="object-fit:cover;width:100%;height:100%;display:block;max-height:none"></video>
  <div style="position:absolute;inset:6% 8%;border:2px solid #83ffcf;border-radius:12px;box-shadow:0 0 0 80px #05091866"></div></div>
  <p id="lensNote" role="status"></p><button hidden id="snapCard">Scan now</button> <button hidden id="closeLens">Stop camera</button>
@@ -479,10 +499,22 @@ drawValue()
  c.getContext('2d').drawImage(video,(v-sw)/2,(h-sh)/2,sw,sh,0,0,c.width,c.height)
  return c
  }
+ function clarity(c){
+ const a=document.createElement('canvas');a.width=360;a.height=480
+ const g=a.getContext('2d');g.drawImage(c,0,0,360,480)
+ const p=g.getImageData(0,0,360,480).data
+ let score=0,dark=0,white=0
+ for(let y=40;y<445;y+=2)for(let x=42;x<318;x+=2){
+ const i=4*(360*y+x)+1,v=p[i]
+ score+=Math.min(100,Math.abs(4*v-p[i-4]-p[i+4]-p[i-1440]-p[i+1440]))
+ dark+=v<35;white+=v>249
+ }
+ return {score:score/28014,bad:dark>21000?'More light needed.':white>12500?'Tilt away from glare.':score<90000?'Text looks soft. Hold steady or move back slightly.':''}
+ }
  function ready(){
  if(!active||!worker)return
  clearInterval(timer);phase='aim';box.replaceChildren();stage.hidden=$('snapCard').hidden=false;$('againLens').hidden=true
- status.textContent='Align the card. Hold still or tap Scan now.'
+ status.textContent='Keep all four corners inside the frame.'
  let prior,steady=0,start=Date.now()
  timer=setInterval(()=>{
  if(phase!=='aim'||video.readyState<2)return
@@ -494,7 +526,10 @@ drawValue()
  if(Math.abs(data[i]-data[i+4])+Math.abs(data[i]-data[i+192])>40)edges++
  }
  prior=data;steady=delta<8500&&edges>90?steady+1:0
- if(steady>=4&&Date.now()-start>1700)snap()
+ const quality=clarity(shot(360))
+ if(quality.bad)steady=0
+ status.textContent=quality.bad||($('autoAim').checked?'Hold still to scan…':'Tap Scan now when the text is sharp.')
+ if($('autoAim').checked&&steady>=7&&Date.now()-start>3000)snap()
  },300)
  }
  async function snap(){
@@ -502,12 +537,20 @@ drawValue()
  const token=epoch,run=++mixRun;phase='reading';clearInterval(timer);$('snapCard').hidden=true
  status.textContent='Reading card and comparing artwork…'
  try{
- let file=await new Promise(resolve=>shot(Math.min(1200,video.videoWidth)).toBlob(resolve,'image/jpeg',.95))
+ let best,high=-1,why=''
+ for(let i=0;i<3;i++){
+ if(i)await new Promise(ok=>setTimeout(ok,115))
+ if(token!==epoch)return
+ const c=shot(Math.min(1440,video.videoWidth,video.videoHeight*.75)),q=clarity(c)
+ if(q.score>high){best=c;high=q.score;why=q.bad}
+ }
+ if(why){ready();status.textContent=why;return}
+ const file=await new Promise(resolve=>best.toBlob(resolve,'image/jpeg',.96))
  if(token!==epoch)return
  stage.hidden=true
  await identify(file,worker,box,run,$('lensLang').value)
  if(token!==epoch)return
- status.textContent='Check set, number, finish and condition. Tap Add only for a match.'
+ status.textContent=box.querySelector('div')?.querySelector('button')?'Compare the printed number and artwork before adding.':'No clear match. Enter the name and number below, or retry in brighter light.'
  }catch{if(token===epoch)status.textContent='Could not read that frame. Retry or use Mixed Singles.'}
  if(token===epoch){phase='review';$('againLens').hidden=false}
  }
@@ -520,7 +563,9 @@ drawValue()
  try{
  const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}})
  if(token!==epoch){stream.getTracks().forEach(t=>t.stop());return}
- camStream=stream;video.srcObject=stream;stage.hidden=false;await video.play()
+ camStream=stream;const tr=stream.getVideoTracks()[0]
+ if(tr.getCapabilities?.().focusMode?.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})
+ video.srcObject=stream;stage.hidden=false;await video.play()
  if(token!==epoch)return
  status.textContent='Preparing reader…'
  if(!window.Tesseract)await new Promise((ok,no)=>{let s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.append(s)})
