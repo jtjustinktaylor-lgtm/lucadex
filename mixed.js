@@ -189,18 +189,7 @@ async function identify(f,w,box,run,lang){
  let strong=rows.filter(x=>commonMoves[x.set+'-'+x.num]?.some(t=>t.length>=8&&detail.words.includes(t)))
  if(strong.length)rows=strong
  }
- if(live&&q&&edited&&titleInput.value.trim()&&rows.length===1&&!check.checked){
- const x=rows[0];out.replaceChildren()
- let b=document.createElement('button')
- b.textContent='Confirm manual match: '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num
- b.onclick=()=>{if(!b.isConnected||check.checked)return;let set=packLabel(lang,x.set),num=key(x.num)
- if(!confirm('Save this manually entered set and number?'))return
- const prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
- if(old)old.qty++;else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:''})
- save();if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(prev);alert('Could not save.');return}
- box.textContent='Saved '+x.v+' #'+x.num;$('lensNote').textContent='Saved. Tap Next card.';render(0)}
- out.append(b);return
- }
+ const manual=live&&q&&edited&&titleInput.value.trim()&&rows.length===1
  if(!rows.length||rows.length>80){out.textContent='Enter the printed name and number, then tap Check number.';return}
  out.textContent='Comparing artwork…'
  let candidates=[],fallback=[]
@@ -214,6 +203,8 @@ async function identify(f,w,box,run,lang){
  if(card.id!==id||card.name!==x.v)return
  let moves=[...(card.attacks||[]),...(card.abilities||[])].map(a=>norm(a.name||'')).filter(t=>t.length>=4)
  let hits=moves.filter(t=>detail.words.includes(t)||t.length>=12&&near(detail.words,t))
+ x.moves=hits.length
+ if(manual){candidates.push({...x,d:0,market:card.pricing?.tcgplayer,rarity:card.rarity});return}
  if(x.fuzzy&&!hits.length)return
  let skip=moves.length&&!hits.length&&!titleInput.value.trim()&&(!q||key(x.num)!==q)
  if(skip&&rows.length>36)return
@@ -241,6 +232,7 @@ async function identify(f,w,box,run,lang){
  }))
  }
  if(run!==mixRun||turn!==serial)return
+ if(manual&&!candidates.length)candidates.push({...rows[0],d:0})
  fallback.sort((a,b)=>b.sim-a.sim)
  if(!candidates.length&&fallback.length)candidates=fallback
  else if(fallback[0]?.sim>.84&&!candidates.some(x=>x.set===fallback[0].set&&x.num===fallback[0].num))candidates.push(fallback[0])
@@ -250,27 +242,53 @@ async function identify(f,w,box,run,lang){
  if(years?.length===1)x.special='EN · Trick or Trade '+years[0]
  }
  out.textContent=candidates.length?(uncertain?'Number unclear. ':'')+'Suggestions only. Check artwork, number and any stamps before adding.':'No art match. Check number or use search.'
- for(let x of candidates.sort((a,b)=>a.d-b.d).slice(0,3)){
+ const picks=candidates.sort((a,b)=>a.d-b.d).slice(0,3)
+ let fx,refresh=[]
+ if(live&&picks.length){
+ out.textContent=manual?'Manual lookup. Check the set before saving.':q?'Check the set and number against your card.':'Number unreadable. Compare the options or enter the number above.'
+ finish.onchange=()=>refresh.forEach(fn=>fn())
+ }
+ for(let x of picks){
  let set=x.special||packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
  if(x.special)button.append('Pumpkin stamp? Verify before adding · ');if(x.weak||x.fuzzy)button.append('Possible match, verify set · ');if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+(x.special||packs[lang][0][x.set])+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
  button.onclick=()=>{
- if(!button.isConnected||check.checked)return;if(live&&!x.special&&!confirm('Does your card match '+x.v+' · '+set+' #'+x.num+'? Check the printed number and artwork.'))return;if(x.special&&!confirm('Does the card have an orange pumpkin stamp? Reference image shows the base artwork.'))return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
+ if(!button.isConnected||check.checked)return;if(live&&!q&&!manual&&key((prompt('Enter the number before / on your card to confirm this printing.')||'').trim().toUpperCase())!==num){$('lensNote').textContent='Number not confirmed. Nothing saved. Check the printed number above.';return}if(live&&!x.special&&!confirm('Does your card match '+x.v+' · '+set+' #'+x.num+'? Check the printed number and artwork.'))return;if(x.special&&!confirm('Does the card have an orange pumpkin stamp? Reference image shows the base artwork.'))return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
  if(old)old.qty++
  else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:'',rarity:x.rarity})
  db.wish=db.wish.filter(y=>y!==(set==='151'?num:lang+':'+x.set+':'+num));save()
  if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(prev);alert('Not saved. Export a backup first.');return}
  if(box.id==='lensReview')$('lensNote').textContent='Saved. Swap cards, then tap Next card.';box.textContent='Saved '+x.v+' #'+x.num+' · '+set+' · '+finish.value+' · '+condition.value;render(0)
  };out.append(button)
- if(box.id==='lensReview'){
- let info=document.createElement('p');out.append(info)
- info.textContent=(x.rarity||'Rarity unknown')+' · CAD estimate unavailable'
- let q=x.market
- if(!x.special&&lang==='en'&&q?.unit==='USD'){
- fetch('https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1',{signal:AbortSignal.timeout(6000)}).then(r=>r.json()).then(data=>{
- let rate=Number(data.observations.at(-1).FXUSDCAD.v)
- let values=['normal','holofoil','reverse-holofoil'].map(k=>q[k]?.marketPrice*rate).filter(v=>Number.isFinite(v)&&v>0)
- if(values.length)info.textContent=(x.rarity||'Rarity unknown')+' · CA$'+Math.min(...values).toFixed(2)+(Math.max(...values)>Math.min(...values)?' to $'+Math.max(...values).toFixed(2):'')+' by finish · TCGplayer '+(q.updated||'').slice(0,10)
- }).catch(()=>{})
+ if(live){
+ const wrap=document.createElement('section'),heading=document.createElement('strong'),why=document.createElement('p'),price=document.createElement('div'),source=document.createElement('small')
+ wrap.style.cssText='background:#171e30;border:1px solid #46516e;border-radius:16px;padding:14px;margin:14px 0;overflow:hidden'
+ heading.textContent=x.v+' · '+(x.special||packs[lang][0][x.set])+' #'+x.num
+ heading.style.cssText='display:block;font-size:18px;color:white'
+ why.textContent=[x.rarity||'Rarity unknown',manual?'Entered by you':q&&num===q?(edited?'Entered number matches':'Number read: #'+x.num):'Number not verified',x.moves?x.moves+' matching move(s)':'',x.special?'Check pumpkin stamp':x.weak||x.fuzzy?'Possible match':x.pic?'Artwork compared':'Text only'].filter(Boolean).join(' · ')
+ why.style.cssText='color:#e9c686;font-size:14px'
+ const owned=db.items.filter(y=>y.set===set&&y.num===num).reduce((sum,y)=>sum+y.qty,0)
+ button.replaceChildren();button.textContent='Confirm #'+x.num+' and save'+(owned?' · '+owned+' owned':'')
+ if(x.pic){x.pic.style.cssText='width:98px;float:right;margin:0 0 10px 10px;border-radius:6px';wrap.append(x.pic)}
+ wrap.append(heading,why,price,source,button);out.append(wrap)
+ price.style.cssText='clear:both;color:#a0ffda;font-size:19px;font-weight:700;line-height:1.6;white-space:pre-line'
+ source.style.cssText='display:block;color:#becde2;margin:6px 0 12px'
+ let market=x.market
+ price.textContent='No CAD estimate for this printing'
+ if(!x.special&&lang==='en'&&market?.unit==='USD'){
+ price.textContent='Getting CAD prices…'
+ fx??=fetch('https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1',{signal:AbortSignal.timeout(6000)}).then(r=>r.json()).then(data=>Number(data.observations.at(-1).FXUSDCAD.v))
+ fx.then(rate=>{
+ const variants=[['Regular','normal'],['Holo','holofoil'],['Reverse holo','reverse-holofoil']]
+ function show(){
+ const lines=variants.filter(([label])=>finish.value==='Unchecked'||label===finish.value).map(([label,id])=>{
+ const cad=market[id]?.marketPrice*rate
+ return Number.isFinite(cad)&&cad>0?label+'  CA$'+cad.toFixed(2):null
+ }).filter(Boolean)
+ price.textContent=lines.join('\n')||(finish.value==='Unchecked'?'No CAD estimate':'No price for '+finish.value)
+ source.textContent=(finish.value==='Unchecked'?'Choose finish above. ':'')+'TCGplayer market · '+(market.updated||'').slice(0,10)+' · Before wear. Estimate only.'
+ }
+ refresh.push(show);show()
+ }).catch(()=>price.textContent='CAD conversion unavailable')
  }
  }
  }
@@ -550,7 +568,7 @@ drawValue()
  stage.hidden=true
  await identify(file,worker,box,run,$('lensLang').value)
  if(token!==epoch)return
- status.textContent=box.querySelector('div')?.querySelector('button')?'Compare the printed number and artwork before adding.':'No clear match. Enter the name and number below, or retry in brighter light.'
+ status.textContent=box.querySelector('section')?'Possible matches. Check the set and select the finish to see its price.':'No clear match. Enter the name and number below, or retry in brighter light.'
  }catch{if(token===epoch)status.textContent='Could not read that frame. Retry or use Mixed Singles.'}
  if(token===epoch){phase='review';$('againLens').hidden=false}
  }
