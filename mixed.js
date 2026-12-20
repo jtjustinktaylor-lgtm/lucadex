@@ -185,7 +185,7 @@ async function identify(f,w,box,run,lang){
  // Compare the illustration band independently of foil and text.
  let band=artDiff(sig.slice(108,252),ref.slice(108,252))
  if(hits.length)d=.7*d+.3*band
- if(d>30&&d<=39&&hits.some(t=>t.length>=10)&&card.image)candidates.push({...x,d:60+d-bonus,pic,rarity:card.rarity,weak:true})
+ if(lang==='en'&&d>30&&d<=39&&hits.some(t=>t.length>=10)&&card.image)candidates.push({...x,d:60+d-bonus,pic,rarity:card.rarity,weak:true})
  else if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99-bonus,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,rarity:card.rarity})
  }))
  }
