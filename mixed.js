@@ -242,10 +242,15 @@ async function identify(f,w,box,run,lang){
  if(years?.length===1)x.special='EN · Trick or Trade '+years[0]
  }
  out.textContent=candidates.length?(uncertain?'Number unclear. ':'')+'Suggestions only. Check artwork, number and any stamps before adding.':'No art match. Check number or use search.'
- const picks=candidates.sort((a,b)=>a.d-b.d).slice(0,3)
+ const ranked=candidates.sort((a,b)=>a.d-b.d)
+ // Present one best result. Auto-confidence is used only when the evidence is strong;
+ // otherwise the single card is clearly marked for confirmation instead of a choice list.
+ const lead=ranked[0], runner=ranked[1]
+ if(lead && runner && !lead.weak && !lead.fuzzy && lead.d<=23 && runner.d-lead.d>=8) lead.auto=true
+ const picks=ranked.slice(0,1)
  let fx,refresh=[]
  if(live&&picks.length){
- out.textContent=manual?'Manual lookup. Check the set before saving.':q?'Check the set and number against your card.':'Number unreadable. Compare the options or enter the number above.'
+ out.textContent=manual?'Manual lookup. Check the set before saving.':picks[0]?.auto?'Card matched automatically. Check the number and save.':q?'One possible match. Confirm the set and number before saving.':'One possible match. Check the printed number before saving.'
  finish.onchange=()=>refresh.forEach(fn=>fn())
  }
  for(let x of picks){
@@ -267,7 +272,7 @@ async function identify(f,w,box,run,lang){
  why.textContent=[x.rarity||'Rarity unknown',manual?'Entered by you':q&&num===q?(edited?'Entered number matches':'Number read: #'+x.num):'Number not verified',x.moves?x.moves+' matching move(s)':'',x.special?'Check pumpkin stamp':x.weak||x.fuzzy?'Possible match':x.pic?'Artwork compared':'Text only'].filter(Boolean).join(' · ')
  why.style.cssText='color:#e9c686;font-size:14px'
  const owned=db.items.filter(y=>y.set===set&&y.num===num).reduce((sum,y)=>sum+y.qty,0)
- button.replaceChildren();button.textContent='Confirm #'+x.num+' and save'+(owned?' · '+owned+' owned':'')
+ button.replaceChildren();button.textContent=(x.auto?'Save matched card':'Confirm this card and save')+(owned?' · '+owned+' owned':'')
  if(x.pic){x.pic.style.cssText='width:98px;float:right;margin:0 0 10px 10px;border-radius:6px';wrap.append(x.pic)}
  wrap.append(heading,why,price,source,button);out.append(wrap)
  price.style.cssText='clear:both;color:#a0ffda;font-size:19px;font-weight:700;line-height:1.6;white-space:pre-line'
