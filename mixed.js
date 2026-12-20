@@ -121,20 +121,40 @@ async function identify(f,w,box,run,lang){
  check.onchange=()=>{if(check.checked){serial++;out.textContent='Stamped reprint: check its special set manually. Standard suggestions paused.'}else match()}
  let serial=0,edited=false,second=false
  input.addEventListener('input',()=>edited=true)
+ // Attack names for heavily reprinted cards, from PokemonTCG/pokemon-tcg-data.
+ const commonMoves={"base1-58":["gnaw","thunderjolt"],"base1-100":[],"base2-51":["tailwag","quickattack"],"base2-60":["spark"],"base4-87":["gnaw","thunderjolt"],"base4-128":[],"base5-55":["tackle","sandattack"],"basep-1":["growl","thundershock"],"basep-4":["recharge","thunderbolt"],"basep-11":["bite"],"basep-26":["scratch","thunderbolt"],"basep-27":["thundershock","agility"],"bw1-108":[],"bw1-115":["energize","thunderbolt"],"bw11-RC7":["thundershock","tailwhap"],"bw11-RC14":["surpriseattack"],"bw4-39":["thundershock","tailwhap"],"bw5-83":["surpriseattack"],"bw5-84":["smashkick","tailwhap"],"bw7-50":["pikapunch","doublevoltage"],"bw9-89":["growl","quickattack"],"bw9-90":["signsofevolution","bite"],"bwp-BW54":["quickattack","electroball"],"bwp-BW77":["tailwhap","thundershock"],"bwp-BW94":["growl","quickattack"],"bwp-BW97":["growl","quickattack"],"cel25-5":["gnaw","thunderjolt"],"col1-56":["tackle","bite"],"col1-91":[],"dp1-126":[],"dp2-94":["bikabika"],"dp5-62":["callforfamily","lunge"],"dp5-63":["gnaw","sandattack"],"dp5-70":["quickattack","volttackle"],"dp7-70":["pikapunch","speedbolt"],"dpp-DP16":["bikabika"],"ecard1-124":["lightningtail","tackle"],"ecard1-163":[],"ecard2-75":["chargeup","lunge"],"ecard3-54":["smashkick","takedown"],"ecard3-84":["maxvoltage"],"ex1-109":[],"ex10-55":["tailwhap"],"ex11-69":["callforfamily","rearkick"],"ex13-78":["thunderwave","quickattack"],"ex13-108":[],"ex16-57":["charge","slam"],"ex16-106":[],"ex2-63":["signsofevolution","quickattack"],"ex2-72":["scratch","pikabolt"],"ex4-43":["agility","thundershock"],"ex6-74":["plasma"],"ex9-60":["pikaball","thundershock"],"ex9-104":[],"g1-26":["nuzzle","quickattack"],"g1-78":[],"g1-RC29":["nuzzle","quickattack"],"gym1-130":[],"gym2-130":[],"hgss1-78":["tailslap","quickattack"],"hgss1-118":[],"hgss3-47":["tackle","bite"],"hgss3-48":["callforfamily","tickle"],"hgss3-61":["slam"],"neo1-70":["quickattack","agility"],"neo1-109":[],"neo2-38":["smashkick"],"np-12":["agility","thundershock"],"pl2-59":["signsofevolution","bounce"],"pl2-112":["gnaw","thunderjolt"],"pl3-120":["gnaw","thundershock"],"pl4-71":["pikaball","megashot"],"pop2-16":["gnaw","thunderjolt"],"pop3-13":["tackle","takedown"],"pop4-13":["spark"],"pop5-12":["lightningball","thunderbolt"],"pop6-9":["spark"],"pop9-15":["growl","numb"],"ru1-7":["volttackle"],"sm1-101":["quickdraw"],"sm1-167":[],"sm10-54":["pikaball"],"sm11-55":["mealtime","gnaw"],"sm11-56":["tailwhap","electricball"],"sm115-19":["quickattack","electroball"],"sm115-48":["curiosity","spintackle"],"sm115-49":["gnaw"],"sm12-66":["nuzzle","volttackle"],"sm12-166":["lead","bite"],"sm12-167":["followmytail","tackle"],"sm12-241":["nuzzle","volttackle"],"sm2-168":[],"sm3-40":["tailwhap","thundershock"],"sm4-30":["pikadraw","quickattack"],"sm5-104":["gnaw"],"sm5-105":["paletteoffriends"],"sm8-155":["gnaw"],"sma-SV41":["quickdraw"],"smp-SM04":["thunderwave","electroball"],"smp-SM76":["thunderwave","electroball"],"smp-SM81":["thunderwave","electroball"],"smp-SM86":["tailwhap","spark"],"smp-SM98":["tailwhap","thundershock"],"smp-SM157":["staticshock"],"smp-SM162":["nuzzle","thunderjolt"],"smp-SM183":["thunderjolt"],"smp-SM184":["findafriend","smashkick"],"smp-SM206":["thundershock"],"smp-SM227":["quickattack","thunderbolt"],"smp-SM234":["findafriend","gnaw"],"smp-SM235":["runningcharge"],"sv02-062":["growl","pikabolt"],"sv03-166":["cheerup","kick"],"sv03.5-025":["charge","pikapunch"],"sv03.5-133":["colorfulfriends","skip"],"sv03.5-173":["charge","pikapunch"],"sv04.5-018":["growl","pikabolt"],"sv04.5-131":["growl","pikabolt"],"sv05-051":["randomspark"],"sv06-135":["ascension","quickattack"],"sv06-188":["ascension","quickattack"],"sv06.5-050":["colorfulcatch","headbutt"],"sv07-113":["callforfamily","gnaw"],"sv08-143":["recklesscharge"],"sv08.5-074":["recklesscharge"],"svp-027":["adventuringtogether"],"svp-043":["callforfamily","tackle"],"svp-088":["growl","pikabolt"],"svp-101":["scrappyspark"],"swsh1-65":["charge","electroball"],"swsh10-119":["tackle"],"swsh11-052":["whimsytackle"],"swsh11tg-TG05":["whimsytackle"],"swsh12-049":["pikastrike"],"swsh12.5-155":[],"swsh12.5-160":["wildcharge"],"swsh12.5gg-GG30":["whimsytackle"],"swsh4-130":["gnaw","tailwhap"],"swsh7-49":["energize","electroball"],"swsh7-125":["veesearch","stampede"],"swsh7-235":[],"swsh8-205":["continuoussteps"],"swsh9tg-TG11":["veesearch","stampede"],"swshp-SWSH020":["irontail","electroball"],"swshp-SWSH039":["tailwhip","pikabolt"],"swshp-SWSH042":["signsofevolution","wildkick"],"swshp-SWSH095":["firststep","tailwhap"],"swshp-SWSH118":["signsofevolution","wildkick"],"swshp-SWSH127":["beprepared","bite"],"swshp-SWSH153":["thundershock"],"swshp-SWSH175":["beprepared","bite"],"swshp-SWSH190":["beprepared","bite"],"swshp-SWSH212":["beprepared","bite"],"swshp-SWSH234":["giftdelivery","pikaball"],"xy1-42":["nuzzle","quickattack"],"xy1-135":[],"xy12-35":["gnaw","thunderjolt"],"xy12-94":[],"xy3-27":["thundershock"],"xy3-80":["gnaw"],"xy6-20":["tailwhip","electroball"],"xy7-63":["tackle","lunge"],"xy8-48":["gnaw","agility"],"xyp-XY89":["thunderwave","electricring"],"xyp-XY95":["letseattogether","quickattack"],"xyp-XY202":["charge","thunderbolt"]}
+ function near(text,t){
+ if(t.length<9)return false
+ for(let i=0;i<=text.length-t.length;i++){
+ let errors=0
+ for(let j=0;j<t.length;j++)if(text[i+j]!==t[j]&&++errors>1)break
+ if(errors<=1)return true
+ }
+ return false
+ }
  const hp=Number(name.match(/(?:hp|p|w)([1-9]\d?0)\b/)?.[1])
  async function match(){
  if(check.checked)return;let turn=++serial,q=key(input.value.trim().toUpperCase()),rows=[]
  for(let [set,all] of Object.entries(packs[lang][1]))for(let [num,v] of all)if(!/^[AB]\d/.test(set)&&(!edited||!q||key(num)===q)&&norm(v).length>=3&&(titleInput.value.trim()?norm(titleInput.value)===norm(v):name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
+ if(!rows.length&&!edited&&!titleInput.value.trim()){
+ let similar=new Set()
+ for(let list of Object.values(packs[lang][1]))for(let [,v] of list)if(!similar.has(v)&&near(name,norm(v)))similar.add(v)
+ if(similar.size===1)for(let [set,list] of Object.entries(packs[lang][1]))for(let [num,v] of list)if(similar.has(v)&&!/^[AB]\d/.test(set))rows.push({set,num,v,fuzzy:true})
+ }
  let uncertain=q&&!edited&&!rows.some(x=>key(x.num)===q)
  if(uncertain){input.value='';q=''}
  if(!edited&&q&&rows.some(x=>key(x.num)===q)&&q.length>=2)rows=rows.filter(x=>key(x.num)===q)
- if(turn===1&&!second&&(!rows.length||rows.length>20||detail.words.length<35)){
+ if(turn===1&&!second&&(!rows.length||rows[0]?.fuzzy||rows.length>20||detail.words.length<35)){
  second=true
  await w.setParameters({tessedit_pageseg_mode:'11'})
  let full=(await w.recognize(f)).data.text
  if(turn!==serial||run!==mixRun)return
  detail.words+=norm(full)
  if(!rows.length){name+=' '+norm(full.slice(0,100));return match()}
+ }
+ if(lang==='en'&&rows.length>55){
+ let strong=rows.filter(x=>commonMoves[x.set+'-'+x.num]?.some(t=>t.length>=8&&detail.words.includes(t)))
+ if(strong.length)rows=strong
  }
  if(!rows.length||rows.length>80){out.textContent='Enter the printed name and number, then tap Check number.';return}
  out.textContent='Comparing artwork…'
@@ -146,7 +166,8 @@ async function identify(f,w,box,run,lang){
  let id=x.set+'-'+x.num,r=await fetch('https://api.tcgdex.net/v2/'+lang+'/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(7000)}),card=await r.json()
  if(card.id!==id||card.name!==x.v)return
  let moves=[...(card.attacks||[]),...(card.abilities||[])].map(a=>norm(a.name||'')).filter(t=>t.length>=4)
- let hits=moves.filter(t=>detail.words.includes(t))
+ let hits=moves.filter(t=>detail.words.includes(t)||t.length>=12&&near(detail.words,t))
+ if(x.fuzzy&&!hits.length)return
  if(moves.length&&!hits.length&&!titleInput.value.trim()&&(!q||key(x.num)!==q))return
  let bonus=hits.length*4+(hp&&card.hp===hp?3:0)+(q&&key(x.num)===q?4:0)
  if(!card.image?.startsWith('https://assets.tcgdex.net/')){if((q&&key(x.num)===q)||hits.some(t=>t.length>=8)){
@@ -164,14 +185,15 @@ async function identify(f,w,box,run,lang){
  // Compare the illustration band independently of foil and text.
  let band=artDiff(sig.slice(108,252),ref.slice(108,252))
  if(hits.length)d=.7*d+.3*band
- if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99-bonus,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,rarity:card.rarity})
+ if(d>30&&d<=39&&hits.some(t=>t.length>=10)&&card.image)candidates.push({...x,d:60+d-bonus,pic,rarity:card.rarity,weak:true})
+ else if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99-bonus,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,rarity:card.rarity})
  }))
  }
  if(run!==mixRun||turn!==serial)return
  out.textContent=candidates.length?(uncertain?'Number unclear. ':'')+'Suggestions only. Check artwork, number and any stamps before adding.':'No art match. Check number or use search.'
  for(let x of candidates.sort((a,b)=>a.d-b.d).slice(0,3)){
  let set=packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
- if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
+ if(x.weak||x.fuzzy)button.append('Possible match, verify set · ');if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
  button.onclick=()=>{
  if(!button.isConnected||check.checked)return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
  if(old)old.qty++
