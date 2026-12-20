@@ -51,6 +51,27 @@ async function identify(f,w,box,run,lang){
  let extra=norm((await w.recognize(crop(.015,.045,.51,.055,620,94))).data.text)
  return {words,extra}
  }
+ const originalFrame=im
+ const sample=img=>{let c=document.createElement('canvas');c.width=40;c.height=56;let g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(img,0,0,40,56);return g.getImageData(0,0,40,56).data}
+ const scene=sample(im)
+ function correlation(ref){
+ let best=-1
+ for(let dx=-2;dx<=2;dx++)for(let dy=-4;dy<=2;dy++){
+ let a=0,b=0,aa=0,bb=0,ab=0,n=0
+ for(let y=9;y<=23;y++)for(let x=5;x<35;x++){
+ let i=4*(40*y+x),j=i+4*(40*dy+dx)
+ let u=ref[i]+2*ref[i+1]+ref[i+2],v=scene[j]+2*scene[j+1]+scene[j+2]
+ a+=u;b+=v;aa+=u*u;bb+=v*v;ab+=u*v;n++
+ }
+ best=Math.max(best,(n*ab-a*b)/Math.sqrt(Math.max(1,(n*aa-a*a)*(n*bb-b*b))))
+ }
+ return best
+ }
+ let orange=0
+ for(let y=18;y<29;y++)for(let x=30;x<40;x++){
+ let i=(40*y+x)*4,r=scene[i],g=scene[i+1],b=scene[i+2]
+ if(r>75&&r>g*1.55&&g>b*1.35&&r-b>54)orange++
+ }
  let detail=await details();name+=' '+detail.extra
  if(detail.words.length<35){
  for(let y of [.575,.59,.61,.63]){
@@ -60,6 +81,12 @@ async function identify(f,w,box,run,lang){
  }
  
  const titleFound=t=>Object.values(packs[lang][1]).some(list=>list.some(([,v])=>norm(v).length>=4&&t.includes(norm(v))))
+ if(!titleFound(name)){
+ for(let y of [.066,.045,.021]){
+ let t=norm((await w.recognize(crop(.035,y,.88,.064,1000,104))).data.text)
+ if(titleFound(t)){name+=' '+t;break}
+ }
+ }
  if(im.backup&&!titleFound(name)){
  let old=im;im=old.backup
  let extra=''
@@ -158,7 +185,7 @@ async function identify(f,w,box,run,lang){
  }
  if(!rows.length||rows.length>80){out.textContent='Enter the printed name and number, then tap Check number.';return}
  out.textContent='Comparing artwork…'
- let candidates=[]
+ let candidates=[],fallback=[]
  for(let j=0;j<rows.length;j+=3){
  if(run!==mixRun||serial!==turn)return
  out.textContent='Comparing '+Math.min(j+3,rows.length)+' of '+rows.length+' printings…'
@@ -168,7 +195,8 @@ async function identify(f,w,box,run,lang){
  let moves=[...(card.attacks||[]),...(card.abilities||[])].map(a=>norm(a.name||'')).filter(t=>t.length>=4)
  let hits=moves.filter(t=>detail.words.includes(t)||t.length>=12&&near(detail.words,t))
  if(x.fuzzy&&!hits.length)return
- if(moves.length&&!hits.length&&!titleInput.value.trim()&&(!q||key(x.num)!==q))return
+ let skip=moves.length&&!hits.length&&!titleInput.value.trim()&&(!q||key(x.num)!==q)
+ if(skip&&rows.length>36)return
  let bonus=hits.length*4+(hp&&card.hp===hp?3:0)+(q&&key(x.num)===q?4:0)
  if(!card.image?.startsWith('https://assets.tcgdex.net/')){if((q&&key(x.num)===q)||hits.some(t=>t.length>=8)){
  let rank=99-bonus
@@ -182,6 +210,9 @@ async function identify(f,w,box,run,lang){
  candidates.push({...x,d:rank,rarity:card.rarity})
  }return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
  let ref=signature(pic),d=artDiff(sig,ref)
+ let sim=correlation(sample(pic))
+ if(sim>.61)fallback.push({...x,pic,rarity:card.rarity,d:35-30*sim,sim,weak:true})
+ if(skip)return
  // Compare the illustration band independently of foil and text.
  let band=artDiff(sig.slice(108,252),ref.slice(108,252))
  if(hits.length)d=.7*d+.3*band
@@ -190,12 +221,20 @@ async function identify(f,w,box,run,lang){
  }))
  }
  if(run!==mixRun||turn!==serial)return
+ fallback.sort((a,b)=>b.sim-a.sim)
+ if(!candidates.length&&fallback.length)candidates=fallback
+ else if(fallback[0]?.sim>.84&&!candidates.some(x=>x.set===fallback[0].set&&x.num===fallback[0].num))candidates.push(fallback[0])
+ const holiday={"gengar:57":[2024,2022],"mewtwo:56":[2022],"mismagius:59":[2022],"dusknoir:62":[2022],"darkrai:105":[2022],"chandelure:33":[2022],"trevenant:15":[2022],"gourgeist:77":[2022],"mimikyu:81":[2022],"hatterene:73":[2022],"pikachu:49":[2022],"cubone:69":[2022],"zubat:89":[2022],"gastly:55":[2022],"haunter:56":[2022],"spinarak:102":[2022],"ariados:103":[2022],"murkrow:93":[2022],"misdreavus:58":[2022],"duskull:60":[2022],"dusclops:61":[2022],"litwick:31":[2022],"lampent:32":[2022],"phantump:16":[2022,2023],"pumpkaboo:76":[2022],"nickit:103":[2022],"hatenna:18":[2022],"hattrem:72":[2022],"sinistea:82":[2022],"polteageist:83":[2022],"trevenant:17":[2023],"dhelmise:19":[2023],"houndoom:34":[2023],"litwick:24":[2023],"lampent:25":[2023],"chandelure:26":[2023],"pikachu:62":[2023],"lycanroc:95":[2023],"galarian runerigus:102":[2023],"gastly:64":[2023],"haunter:65":[2023],"gengar:66":[2023],"duskull:69":[2023],"dusclops:70":[2023],"dusknoir:71":[2023],"shuppet:87":[2023],"banette:73":[2023],"mismagius:88":[2023],"drifloon:89":[2023],"drifblim:90":[2023],"mimikyu:97":[2023],"marshadow:80":[2023],"spectrier:81":[2023],"sinistea:89":[2023],"polteageist:90":[2023],"greavard:104":[2023],"houndstone:106":[2023],"zubat:103":[2023],"murkrow:131":[2023],"sprigatito:12":[2024],"quaxly:50":[2024],"umbreon:130":[2024],"houndour:131":[2024],"houndoom:133":[2024],"darkrai:136":[2024],"fuecoco:23":[2024],"pumpkaboo:77":[2024],"gourgeist:78":[2024],"pikachu:18":[2024],"mimikyu:37":[2024],"greavard:42":[2024],"houndstone:43":[2024],"scream tail:77":[2024],"flutter mane:78":[2024],"gastly:102":[2024],"haunter:103":[2024],"iron jugulis:139":[2024],"phantump:12":[2024],"trevenant:13":[2024],"poltchageist:21":[2024],"sinistcha:22":[2024],"teal mask ogerpon:24":[2024],"litwick:36":[2024],"lampent:37":[2024],"chandelure:38":[2024],"munkidori:95":[2024],"fezandipiti:96":[2024],"okidogi:111":[2024]}
+ if(lang==='en'&&orange>=7)for(let x of candidates){
+ let years=holiday[x.v.toLowerCase()+':'+key(x.num)]
+ if(years?.length===1)x.special='EN · Trick or Trade '+years[0]
+ }
  out.textContent=candidates.length?(uncertain?'Number unclear. ':'')+'Suggestions only. Check artwork, number and any stamps before adding.':'No art match. Check number or use search.'
  for(let x of candidates.sort((a,b)=>a.d-b.d).slice(0,3)){
- let set=packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
- if(x.weak||x.fuzzy)button.append('Possible match, verify set · ');if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
+ let set=x.special||packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
+ if(x.special)button.append('Pumpkin stamp? Verify before adding · ');if(x.weak||x.fuzzy)button.append('Possible match, verify set · ');if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+(x.special||packs[lang][0][x.set])+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
  button.onclick=()=>{
- if(!button.isConnected||check.checked)return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
+ if(!button.isConnected||check.checked)return;if(x.special&&!confirm('Does the card have an orange pumpkin stamp? Reference image shows the base artwork.'))return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
  if(old)old.qty++
  else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:'',rarity:x.rarity})
  db.wish=db.wish.filter(y=>y!==(set==='151'?num:lang+':'+x.set+':'+num));save()
