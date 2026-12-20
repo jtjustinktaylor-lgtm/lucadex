@@ -361,3 +361,35 @@ drawValue=function(){
  $('leaders').innerHTML='<h3>Top holdings · CAD</h3>'+ (top.map(x=>'<p>'+esc(x.name)+' #'+esc(String(x.num))+' × '+x.qty+' · '+money(x.price*x.qty)+'</p>').join('')||'<p>Check prices to see your top cards.</p>')+'<p>Card Guard · '+db.items.filter(held).reduce((s,x)=>s+x.qty,0)+' copies held out of estimates</p><h3>Recent binder totals</h3>'+(db.log||[]).slice(0,5).map(z=>'<p>'+esc(z.time)+'<br>'+esc(z.summary)+'</p>').join('')
 }
 drawValue()
+
+{
+ const merge=document.createElement('label')
+ merge.textContent='Merge missing copies from file'
+ const picker=document.createElement('input')
+ picker.type='file';picker.accept='.json';picker.id='mergeCopies'
+ merge.append(picker);$('timeline').before(merge)
+ picker.onchange=async()=>{
+  try{
+   const file=picker.files[0];if(!file)return
+   const a=JSON.parse(await file.text()),before=JSON.stringify(db),adds=[]
+   if(!Array.isArray(a.items)||a.items.length>10000)throw Error()
+   const id=x=>JSON.stringify([x.set,key(x.num)])
+   const counts=new Map()
+   for(const x of db.items)counts.set(id(x),(counts.get(id(x))||0)+x.qty)
+   let skipped=0,total=0
+   for(const x of a.items){
+    if(!['name','set','num','finish','cond','date'].every(k=>typeof x[k]==='string'&&x[k].length<200&&!/[<>]/.test(x[k]))||!Number.isSafeInteger(x.qty)||x.qty<1||x.qty>10000)throw Error()
+    const k=id(x),skip=Math.min(counts.get(k)||0,x.qty),qty=x.qty-skip
+    counts.set(k,(counts.get(k)||0)-skip);skipped+=skip
+    if(qty)adds.push({set:x.set,num:key(x.num),name:x.name,qty,finish:x.finish,cond:x.cond,date:x.date,source:'',price:0,rarity:String(x.rarity||'').replace(/[<>]/g,''),...(x.guard?{guard:String(x.guard).replace(/[<>]/g,'')}:{} )})
+    total+=qty
+   }
+   if(!total)return alert('No missing copies. Binder unchanged.')
+   if(!confirm('Add '+total+' copies? '+skipped+' already counted by set and number, regardless of finish. Existing entries stay intact. New copies start unpriced.'))return
+   if(JSON.stringify(db)!==before)return alert('Binder changed. Please retry.')
+   db.items.push(...adds);save()
+   if(localStorage.lucadexV2!==JSON.stringify(db)){db=JSON.parse(before);return alert('Could not save. Check storage.')}
+   render(0);historyView();alert('Saved '+total+' copies.')
+  }catch{alert('Could not merge. Choose a LucaDex JSON backup.')}finally{picker.value=''}
+ }
+}
