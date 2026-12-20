@@ -52,6 +52,12 @@ async function identify(f,w,box,run,lang){
  return {words,extra}
  }
  let detail=await details();name+=' '+detail.extra
+ if(detail.words.length<35){
+ for(let y of [.575,.59,.61,.63]){
+ let line=crop(.28,y,.54,.06,620,96)
+ detail.words+=' '+norm((await w.recognize(line)).data.text)
+ }
+ }
  
  const titleFound=t=>Object.values(packs[lang][1]).some(list=>list.some(([,v])=>norm(v).length>=4&&t.includes(norm(v))))
  if(im.backup&&!titleFound(name)){
@@ -113,23 +119,37 @@ async function identify(f,w,box,run,lang){
  let stamp=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.style.width='auto'
  stamp.append(check,' Special stamp or holiday logo?');box.append(titleInput,input,go,finish,condition,stamp,out)
  check.onchange=()=>{if(check.checked){serial++;out.textContent='Stamped reprint: check its special set manually. Standard suggestions paused.'}else match()}
- let serial=0
+ let serial=0,edited=false,second=false
+ input.addEventListener('input',()=>edited=true)
+ const hp=Number(name.match(/(?:hp|p|w)([1-9]\d?0)\b/)?.[1])
  async function match(){
  if(check.checked)return;let turn=++serial,q=key(input.value.trim().toUpperCase()),rows=[]
- for(let [set,all] of Object.entries(packs[lang][1]))for(let [num,v] of all)if(!/^[AB]\d/.test(set)&&(!q||key(num)===q)&&norm(v).length>=3&&(titleInput.value.trim()?norm(titleInput.value)===norm(v):name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
- if(!rows.length||rows.length>24){out.textContent='Enter the printed name and number, then tap Check number.';return}
+ for(let [set,all] of Object.entries(packs[lang][1]))for(let [num,v] of all)if(!/^[AB]\d/.test(set)&&(!edited||!q||key(num)===q)&&norm(v).length>=3&&(titleInput.value.trim()?norm(titleInput.value)===norm(v):name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
+ let uncertain=q&&!edited&&!rows.some(x=>key(x.num)===q)
+ if(uncertain){input.value='';q=''}
+ if(!edited&&q&&rows.some(x=>key(x.num)===q)&&q.length>=2)rows=rows.filter(x=>key(x.num)===q)
+ if(turn===1&&!second&&(!rows.length||rows.length>20||detail.words.length<35)){
+ second=true
+ await w.setParameters({tessedit_pageseg_mode:'11'})
+ let full=(await w.recognize(f)).data.text
+ if(turn!==serial||run!==mixRun)return
+ detail.words+=norm(full)
+ if(!rows.length){name+=' '+norm(full.slice(0,100));return match()}
+ }
+ if(!rows.length||rows.length>80){out.textContent='Enter the printed name and number, then tap Check number.';return}
  out.textContent='Comparing artwork…'
  let candidates=[]
  for(let j=0;j<rows.length;j+=3){
  if(run!==mixRun||serial!==turn)return
+ out.textContent='Comparing '+Math.min(j+3,rows.length)+' of '+rows.length+' printings…'
  await Promise.allSettled(rows.slice(j,j+3).map(async x=>{
  let id=x.set+'-'+x.num,r=await fetch('https://api.tcgdex.net/v2/'+lang+'/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(7000)}),card=await r.json()
  if(card.id!==id||card.name!==x.v)return
  let moves=[...(card.attacks||[]),...(card.abilities||[])].map(a=>norm(a.name||'')).filter(t=>t.length>=4)
  let hits=moves.filter(t=>detail.words.includes(t))
- if(moves.length&&!hits.length&&!titleInput.value.trim()&&!q)return
- let bonus=hits.length*4
- if(!card.image?.startsWith('https://assets.tcgdex.net/')){if(q||hits.some(t=>t.length>=8)){
+ if(moves.length&&!hits.length&&!titleInput.value.trim()&&(!q||key(x.num)!==q))return
+ let bonus=hits.length*4+(hp&&card.hp===hp?3:0)+(q&&key(x.num)===q?4:0)
+ if(!card.image?.startsWith('https://assets.tcgdex.net/')){if((q&&key(x.num)===q)||hits.some(t=>t.length>=8)){
  let rank=99-bonus
  if(lang!=='en')try{
  let ref=await (await fetch('https://api.tcgdex.net/v2/en/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(4500)})).json()
@@ -148,7 +168,7 @@ async function identify(f,w,box,run,lang){
  }))
  }
  if(run!==mixRun||turn!==serial)return
- out.textContent=candidates.length?'Suggestions only. Check artwork, number and any stamps before adding.':'No art match. Check number or use search.'
+ out.textContent=candidates.length?(uncertain?'Number unclear. ':'')+'Suggestions only. Check artwork, number and any stamps before adding.':'No art match. Check number or use search.'
  for(let x of candidates.sort((a,b)=>a.d-b.d).slice(0,3)){
  let set=packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
  if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+packs[lang][0][x.set]+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
