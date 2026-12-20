@@ -506,15 +506,17 @@ drawValue()
  <div id="lensStage" hidden style="position:relative;width:min(100%,46svh);aspect-ratio:3/4;margin:10px auto;background:#080b15;border-radius:16px;overflow:hidden">
  <video playsinline muted autoplay id="cardFeed" style="object-fit:cover;width:100%;height:100%;display:block;max-height:none"></video>
  <div style="position:absolute;inset:6% 8%;border:2px solid #83ffcf;border-radius:12px;box-shadow:0 0 0 80px #05091866"></div></div>
- <p id="lensNote" role="status"></p><button hidden id="snapCard">Scan now</button> <button hidden id="closeLens">Stop camera</button>
- <article id="lensReview"></article><button hidden id="againLens">Next card / retry</button>`
+ <label hidden id="zoomCtl"><span id="zoomRead"></span><input style="width:100%;height:32px" id="lensZoom" type="range" min="1" max="1" step="0.1" value="1" aria-label="Camera zoom"></label><button hidden id="focusLens">Refocus</button>
+ <p id="lensNote" role="status"></p><button hidden id="snapCard">Scan now</button> <button hidden id="closeLens">Stop camera</button><article id="lensReview"></article><button hidden id="againLens">Next card / retry</button>`
  mixPanel.before(panel)
- const video=$('cardFeed'),status=$('lensNote'),box=$('lensReview'),stage=$('lensStage')
+ const video=$('cardFeed'),status=$('lensNote'),box=$('lensReview'),stage=$('lensStage'),zoomCtl=$('zoomCtl'),zoomInput=$('lensZoom'),focusBtn=$('focusLens')
+ let crop=1,busy=false,settle=0,canFocus=false
  let active=false,timer,phase='off',worker,epoch=0
  const oldStop=stopLive
  stopLive=function(...args){
  if(active){
- active=false;phase='off';epoch++;mixRun++;clearInterval(timer);worker?.terminate();worker=null;video.srcObject=null
+ active=false;phase='off';epoch++;mixRun++;clearInterval(timer);worker?.terminate();worker=null;video.srcObject=null;crop=1;video.style.transform="";busy=false;settle=0
+ zoomCtl.hidden=focusBtn.hidden=true
  stage.hidden=$('snapCard').hidden=$('closeLens').hidden=$('againLens').hidden=true
  $('openLens').hidden=$('lensLang').disabled=false;box.replaceChildren();status.textContent='Camera off.'
  }
@@ -525,7 +527,7 @@ drawValue()
  function shot(w){
  const c=document.createElement('canvas'),v=video.videoWidth,h=video.videoHeight
  if(!v||!h)throw Error()
- const sw=Math.min(v,h*.75),sh=sw/.75
+ const sw=Math.min(v,h*.75)/crop,sh=sw/.75
  c.width=w;c.height=Math.round(w/.75)
  c.getContext('2d').drawImage(video,(v-sw)/2,(h-sh)/2,sw,sh,0,0,c.width,c.height)
  return c
@@ -544,12 +546,13 @@ drawValue()
  }
  function ready(){
  if(!active||!worker)return
- clearInterval(timer);phase='aim';box.replaceChildren();stage.hidden=$('snapCard').hidden=false;$('againLens').hidden=true
+ clearInterval(timer);phase='aim';zoomCtl.hidden=false;focusBtn.hidden=!canFocus;box.replaceChildren();stage.hidden=$('snapCard').hidden=false;$('againLens').hidden=true
  stage.scrollIntoView({block:'start'})
- status.textContent='Keep all four corners inside the frame.'
+ status.textContent=(zoomCtl.hidden?'':'Use zoom if needed. ')+'Keep all four corners inside the frame.'
  let prior,steady=0,start=Date.now()
  timer=setInterval(()=>{
  if(phase!=='aim'||video.readyState<2)return
+ if(busy||Date.now()<settle){steady=0;return}
  const data=shot(48).getContext('2d').getImageData(0,0,48,64).data
  let delta=0,edges=0
  for(let y=6;y<58;y++)for(let x=6;x<42;x++){
@@ -560,12 +563,14 @@ drawValue()
  prior=data;steady=delta<8500&&edges>90?steady+1:0
  const quality=clarity(shot(360))
  if(quality.bad)steady=0
- status.textContent=quality.bad||($('autoAim').checked?'Hold still to scan…':'Tap the card or Scan now.')
+ stage.lastElementChild.style.borderColor=quality.bad?'#ffbd65':'#83ffcf'
+ status.textContent=quality.bad||($('autoAim').checked?'Hold still to scan…':'Ready · Tap the preview to scan.')
  if($('autoAim').checked&&steady>=7&&Date.now()-start>3000)snap()
  },300)
  }
  async function snap(){
- if(!active||phase!=='aim')return
+ if(!active||phase!=='aim'||busy||Date.now()<settle)return
+ zoomCtl.hidden=focusBtn.hidden=true
  const token=epoch,run=++mixRun;phase='reading';clearInterval(timer);$('snapCard').hidden=true
  status.textContent='Reading card and comparing artwork…'
  try{
@@ -598,7 +603,43 @@ drawValue()
  const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}})
  if(token!==epoch){stream.getTracks().forEach(t=>t.stop());return}
  camStream=stream;const tr=stream.getVideoTracks()[0]
- if(tr.getCapabilities?.().focusMode?.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})
+ const caps=tr.getCapabilities?.()||{},modes=caps.focusMode||[]
+ canFocus=modes.includes('single-shot')
+ let native=caps.zoom?.max>1 && caps.zoom.min<=1
+ const settings=()=>tr.getSettings?.()||{}
+ function label(){ $('zoomRead').textContent=(native?'Camera zoom ':'Digital crop ')+Number(zoomInput.value).toFixed(1)+'×' }
+ zoomInput.min=1;zoomInput.max=native?Math.min(4,caps.zoom.max):2;zoomInput.step=native?caps.zoom.step||.1:.1
+ zoomInput.value=native?settings().zoom||1:1;label()
+ async function adjust(focus=false){
+ if(token!==epoch||phase!=='aim'||busy)return
+ busy=true;focusBtn.disabled=zoomInput.disabled=true
+ status.textContent=focus?'Refocusing…':'Adjusting zoom…'
+ try{
+ const z=Number(zoomInput.value)
+ if(native||focus){
+ const opts={}
+ if(native)opts.zoom=z
+ if(focus)opts.focusMode='single-shot'
+ else if(modes.includes('continuous'))opts.focusMode='continuous'
+ await tr.applyConstraints({advanced:[opts]})
+ if(token!==epoch)return
+ if(native&&!focus&&Math.abs((settings().zoom??1)-z)>.05)throw Error()
+ }
+ if(!native&&!focus){crop=z;video.style.transform='scale('+crop+')'}
+ status.textContent='Hold steady…'
+ }catch{
+ if(token!==epoch)return
+ if(!focus&&native&&(settings().zoom??1)===1){
+ native=false;zoomInput.max=2;zoomInput.step=.1;crop=Number(zoomInput.value);video.style.transform='scale('+crop+')'
+ }else if(native)zoomInput.value=settings().zoom||1
+ status.textContent=focus?'Move back slightly to help focus.':native?'Zoom unavailable.':'Using digital crop.'
+ }finally{
+ if(token===epoch){label();busy=false;settle=Date.now()+850;focusBtn.disabled=zoomInput.disabled=false}
+ }
+ }
+ zoomInput.disabled=focusBtn.disabled=false
+ zoomInput.oninput=label;zoomInput.onchange=()=>adjust();focusBtn.onclick=()=>adjust(true)
+ if(modes.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})
  video.srcObject=stream;stage.hidden=false;await video.play()
  if(token!==epoch)return
  status.textContent='Preparing reader…'
