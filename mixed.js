@@ -152,6 +152,12 @@ async function identify(f,w,box,run,lang){
  let stamp=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.style.width='auto'
  stamp.append(check,' Special stamp or holiday logo?');box.append(titleInput,input,go,finish,condition,stamp,out)
  check.onchange=()=>{if(check.checked){serial++;out.textContent='Stamped reprint: check its special set manually. Standard suggestions paused.'}else match()}
+ let correction
+ if(live){
+ correction=document.createElement('details')
+ correction.innerHTML='<summary>Change card or check number</summary>'
+ box.prepend(correction);correction.append(titleInput,input,go,stamp);correction.open=true
+ }
  let serial=0,edited=false,second=false
  input.addEventListener('input',()=>edited=true)
  // Attack names for heavily reprinted cards, from PokemonTCG/pokemon-tcg-data.
@@ -167,6 +173,7 @@ async function identify(f,w,box,run,lang){
  }
  const hp=Number(name.match(/(?:hp|p|w)([1-9]\d?0)\b/)?.[1])
  async function match(){
+ if(correction)correction.open=true
  if(check.checked)return;let turn=++serial,q=key(input.value.trim().toUpperCase()),rows=[]
  for(let [set,all] of Object.entries(packs[lang][1]))for(let [num,v] of all)if(!/^[AB]\d/.test(set)&&(!edited||!q||key(num)===q)&&norm(v).length>=3&&(titleInput.value.trim()?norm(titleInput.value)===norm(v):name.includes(norm(v))||(norm(v).length>=12&&name.includes(norm(v).slice(-11)))))rows.push({set,num,v})
  if(!rows.length&&!edited&&!titleInput.value.trim()){
@@ -246,10 +253,11 @@ async function identify(f,w,box,run,lang){
  // Present one best result. Auto-confidence is used only when the evidence is strong;
  // otherwise the single card is clearly marked for confirmation instead of a choice list.
  const lead=ranked[0], runner=ranked[1]
- if(lead && runner && !lead.weak && !lead.fuzzy && lead.d<=23 && runner.d-lead.d>=8) lead.auto=true
- const picks=ranked.slice(0,1)
+ if(live && lead && !manual && !edited && !uncertain && q && key(lead.num)===q && lead.pic && !lead.special && !lead.weak && !lead.fuzzy && lead.d<=18 && (rows.length===1 || (runner && runner.d-lead.d>=8 && lead.moves))) lead.auto=true
+ const picks=ranked.slice(0,live?1:3)
  let fx,refresh=[]
  if(live&&picks.length){
+ correction.open=false
  out.textContent=manual?'Manual lookup. Check the set before saving.':picks[0]?.auto?'Card matched automatically. Check the number and save.':q?'One possible match. Confirm the set and number before saving.':'One possible match. Check the printed number before saving.'
  finish.onchange=()=>refresh.forEach(fn=>fn())
  }
@@ -257,7 +265,7 @@ async function identify(f,w,box,run,lang){
  let set=x.special||packLabel(lang,x.set),num=key(x.num),button=document.createElement('button')
  if(x.special)button.append('Pumpkin stamp? Verify before adding · ');if(x.weak||x.fuzzy)button.append('Possible match, verify set · ');if(x.pic){x.pic.style.display='block';x.pic.alt=x.v;button.append(x.pic)}else button.append('Text only, verify artwork · ');button.append('Add '+x.v+' · '+(x.special||packs[lang][0][x.set])+' #'+x.num+(db.items.some(y=>y.set===set&&y.num===num)?' · already owned':''))
  button.onclick=()=>{
- if(!button.isConnected||check.checked)return;if(live&&!q&&!manual&&key((prompt('Enter the number before / on your card to confirm this printing.')||'').trim().toUpperCase())!==num){$('lensNote').textContent='Number not confirmed. Nothing saved. Check the printed number above.';return}if(live&&!x.special&&!confirm('Does your card match '+x.v+' · '+set+' #'+x.num+'? Check the printed number and artwork.'))return;if(x.special&&!confirm('Does the card have an orange pumpkin stamp? Reference image shows the base artwork.'))return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
+ if(!button.isConnected||check.checked)return;if(live&&!q&&!manual&&key((prompt('Enter the number before / on your card to confirm this printing.')||'').trim().toUpperCase())!==num){$('lensNote').textContent='Number not confirmed. Nothing saved. Check the printed number above.';return}if(live&&!x.auto&&!x.special&&!confirm('Does your card match '+x.v+' · '+set+' #'+x.num+'? Check the printed number and artwork.'))return;if(x.special&&!confirm('Does the card have an orange pumpkin stamp? Reference image shows the base artwork.'))return;let prev=JSON.stringify(db),old=db.items.find(y=>y.set===set&&y.num===num&&y.finish===finish.value&&y.cond===condition.value)
  if(old)old.qty++
  else db.items.push({set,num,name:x.v,qty:1,finish:finish.value,cond:condition.value,price:0,date:today,source:'',rarity:x.rarity})
  db.wish=db.wish.filter(y=>y!==(set==='151'?num:lang+':'+x.set+':'+num));save()
@@ -492,21 +500,21 @@ drawValue()
  const panel=document.createElement('details')
  panel.id='quickLens'
  panel.innerHTML=`<summary style="color:#abf7d5">LIVE CARD SCANNER · BETA</summary>
- <p>One upright card at a time. Fill the outline, let the text sharpen, then tap Scan now. Images stay on this device. Card references load from TCGdex.</p>
+ <p>One upright card at a time. Fill the outline, let the text sharpen, then tap the preview to scan. Images stay on this device. Card references load from TCGdex.</p>
  <select id="lensLang" aria-label="Printed language"><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option></select>
  <label><input type="checkbox" style="width:auto" id="autoAim"> Auto capture when steady</label><button id="openLens">Open camera</button>
- <div id="lensStage" hidden style="position:relative;width:min(100%,42vh);aspect-ratio:3/4;margin:10px auto;background:#080b15;border-radius:16px;overflow:hidden">
+ <div id="lensStage" hidden style="position:relative;width:min(100%,46svh);aspect-ratio:3/4;margin:10px auto;background:#080b15;border-radius:16px;overflow:hidden">
  <video playsinline muted autoplay id="cardFeed" style="object-fit:cover;width:100%;height:100%;display:block;max-height:none"></video>
  <div style="position:absolute;inset:6% 8%;border:2px solid #83ffcf;border-radius:12px;box-shadow:0 0 0 80px #05091866"></div></div>
  <p id="lensNote" role="status"></p><button hidden id="snapCard">Scan now</button> <button hidden id="closeLens">Stop camera</button>
  <article id="lensReview"></article><button hidden id="againLens">Next card / retry</button>`
  mixPanel.before(panel)
  const video=$('cardFeed'),status=$('lensNote'),box=$('lensReview'),stage=$('lensStage')
- let active=false,timer,phase,worker,epoch=0
+ let active=false,timer,phase='off',worker,epoch=0
  const oldStop=stopLive
  stopLive=function(...args){
  if(active){
- active=false;epoch++;mixRun++;clearInterval(timer);worker?.terminate();worker=null;video.srcObject=null
+ active=false;phase='off';epoch++;mixRun++;clearInterval(timer);worker?.terminate();worker=null;video.srcObject=null
  stage.hidden=$('snapCard').hidden=$('closeLens').hidden=$('againLens').hidden=true
  $('openLens').hidden=$('lensLang').disabled=false;box.replaceChildren();status.textContent='Camera off.'
  }
@@ -537,6 +545,7 @@ drawValue()
  function ready(){
  if(!active||!worker)return
  clearInterval(timer);phase='aim';box.replaceChildren();stage.hidden=$('snapCard').hidden=false;$('againLens').hidden=true
+ stage.scrollIntoView({block:'start'})
  status.textContent='Keep all four corners inside the frame.'
  let prior,steady=0,start=Date.now()
  timer=setInterval(()=>{
@@ -551,7 +560,7 @@ drawValue()
  prior=data;steady=delta<8500&&edges>90?steady+1:0
  const quality=clarity(shot(360))
  if(quality.bad)steady=0
- status.textContent=quality.bad||($('autoAim').checked?'Hold still to scan…':'Tap Scan now when the text is sharp.')
+ status.textContent=quality.bad||($('autoAim').checked?'Hold still to scan…':'Tap the card or Scan now.')
  if($('autoAim').checked&&steady>=7&&Date.now()-start>3000)snap()
  },300)
  }
@@ -573,10 +582,12 @@ drawValue()
  stage.hidden=true
  await identify(file,worker,box,run,$('lensLang').value)
  if(token!==epoch)return
- status.textContent=box.querySelector('section')?'Possible matches. Check the set and select the finish to see its price.':'No clear match. Enter the name and number below, or retry in brighter light.'
+ status.textContent=box.querySelector('section')?'Check the finish for a CAD estimate.':'No clear match. Enter the name and number below, or retry in brighter light.'
  }catch{if(token===epoch)status.textContent='Could not read that frame. Retry or use Mixed Singles.'}
- if(token===epoch){phase='review';$('againLens').hidden=false}
+ if(token===epoch){phase='review';$('againLens').hidden=false;status.scrollIntoView({block:'start'})}
  }
+ stage.onclick=()=>{if(active&&phase==='aim'&&video.readyState>=2)snap()}
+ $('snapCard').style.cssText='width:100%;min-height:54px;font-size:19px'
  $('againLens').onclick=ready;$('snapCard').onclick=snap
  $('openLens').onclick=async()=>{
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){status.textContent='Open in Safari or Chrome, or use Mixed Singles below.';return}
