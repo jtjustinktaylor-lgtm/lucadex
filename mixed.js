@@ -53,7 +53,33 @@ async function identify(f,w,box,run,lang){
  }
  let detail=await details();name+=' '+detail.extra
  
- if(!n){
+ const titleFound=t=>Object.values(packs[lang][1]).some(list=>list.some(([,v])=>norm(v).length>=4&&t.includes(norm(v))))
+ if(im.backup&&!titleFound(name)){
+ let old=im;im=old.backup
+ let extra=''
+ for(let y of [.026,.005,.055]){
+ let patch=crop(.14,y,.555,.067,650,108)
+ extra+=' '+norm((await w.recognize(patch)).data.text)
+ if(titleFound(extra))break
+ }
+ let body=crop(.025,.45,.95,.425,930,590)
+ // Normalize uneven lighting against a blurred local background.
+ let ctx=body.getContext('2d'),data=ctx.getImageData(0,0,930,590)
+ ctx.filter='blur(9px)';ctx.drawImage(body,0,0);ctx.filter='none'
+ let blur=ctx.getImageData(0,0,930,590).data
+ for(let i=0;i<data.data.length;i+=4){
+ let v=220+4*(data.data[i+1]-blur[i+1])
+ data.data[i]=data.data[i+1]=data.data[i+2]=v
+ }
+ ctx.putImageData(data,0,0)
+ await w.setParameters({tessedit_pageseg_mode:'11'})
+ if(titleFound(extra))detail.words+=norm((await w.recognize(body)).data.text)
+ await w.setParameters({tessedit_pageseg_mode:'7'})
+ name+=extra
+ if(titleFound(extra)){sig=signature(im);thumb.replaceWith(crop(0,0,1,1,112,156));n=undefined}
+ else im=old
+ }
+ if(!n&&!titleFound(name)){
  let original=im;im=rotateCopy(original)
  let alt=await readNum(crop(.035,.93,.27,.045,900,140))
  let title=norm((await w.recognize(crop(.135,0,.545,.068,750,135))).data.text)
@@ -103,8 +129,22 @@ async function identify(f,w,box,run,lang){
  let hits=moves.filter(t=>detail.words.includes(t))
  if(moves.length&&!hits.length&&!titleInput.value.trim()&&!q)return
  let bonus=hits.length*4
- if(!card.image?.startsWith('https://assets.tcgdex.net/')){if(q||hits.some(t=>t.length>=8))candidates.push({...x,d:99,rarity:card.rarity});return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
- let d=artDiff(sig,signature(pic));if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,rarity:card.rarity})
+ if(!card.image?.startsWith('https://assets.tcgdex.net/')){if(q||hits.some(t=>t.length>=8)){
+ let rank=99-bonus
+ if(lang!=='en')try{
+ let ref=await (await fetch('https://api.tcgdex.net/v2/en/cards/'+encodeURIComponent(id),{signal:AbortSignal.timeout(4500)})).json()
+ if(ref.id===id&&ref.image?.startsWith('https://assets.tcgdex.net/')){
+ let art=new Image();art.crossOrigin='anonymous';art.src=ref.image+'/low.webp';await art.decode()
+ rank=50+artDiff(sig,signature(art))-bonus
+ }
+ }catch{}
+ candidates.push({...x,d:rank,rarity:card.rarity})
+ }return} let pic=new Image();pic.crossOrigin='anonymous';pic.src=card.image+'/low.webp';await pic.decode()
+ let ref=signature(pic),d=artDiff(sig,ref)
+ // Compare the illustration band independently of foil and text.
+ let band=artDiff(sig.slice(108,252),ref.slice(108,252))
+ if(hits.length)d=.7*d+.3*band
+ if((d>30&&hits.length>=2)||(d>23&&!hits.length&&q&&titleInput.value.trim()))candidates.push({...x,d:99-bonus,rarity:card.rarity});if(d<=23||hits.length&&d<=30)candidates.push({...x,d:d-bonus,pic,rarity:card.rarity})
  }))
  }
  if(run!==mixRun||turn!==serial)return
@@ -172,10 +212,31 @@ function frame(im){
  if(!l)return im
  let width=r[0]-l[0],height=b[0]-t[0]
  if(width/height<.64||width/height>.81)return im
+ // Intersect independently fitted edges and resample a wider backup crop.
  let out=document.createElement('canvas');out.width=650;out.height=910
  let g=out.getContext('2d'),scale=w/im.width
  g.translate(325,455);g.scale(650/width,910/height);g.transform(1,-(t[1]+b[1])/2,-(l[1]+r[1])/2,1,0,0)
- g.translate(-(l[0]+r[0])/2,-(t[0]+b[0])/2);g.scale(scale,scale);g.drawImage(im,0,0);im.close?.();return out
+ g.translate(-(l[0]+r[0])/2,-(t[0]+b[0])/2);g.scale(scale,scale);g.drawImage(im,0,0)
+ function corner(X,Y){
+ let x=(X[0]+X[1]*(Y[0]-h/2-Y[1]*w/2))/(1-X[1]*Y[1])
+ return [x,Y[0]+Y[1]*(x-w/2)]
+ }
+ let A=corner(l,t),B=corner(r,t),C=corner(l,b),D=corner(r,b)
+ let back=document.createElement('canvas');back.width=650;back.height=910
+ let bg=back.getContext('2d'),src=document.createElement('canvas')
+ src.width=Math.min(im.width,1600);src.height=Math.round(src.width*im.height/im.width)
+ let sc=src.getContext('2d');sc.drawImage(im,0,0,src.width,src.height)
+ let pixels=sc.getImageData(0,0,src.width,src.height).data,dst=bg.createImageData(650,910)
+ for(let y=0;y<910;y++){
+ let v=y/910*1.09-.09
+ let left=A[0]+v*(C[0]-A[0]),right=B[0]+v*(D[0]-B[0]),top=A[1]+v*(C[1]-A[1]),end=B[1]+v*(D[1]-B[1])
+ for(let x=0;x<650;x++){
+ let u=x/650*1.08-.04,xx=Math.round((left+u*(right-left))*src.width/w),yy=Math.round((top+u*(end-top))*src.height/h)
+ if(xx<0||xx>=src.width||yy<0||yy>=src.height)continue
+ let a=4*(yy*src.width+xx),z=4*(y*650+x)
+ for(let ch=0;ch<4;ch++)dst.data[z+ch]=pixels[a+ch]
+ }}
+ bg.putImageData(dst,0,0);out.backup=back;im.close?.();return out
 }
 function artDiff(a,b){
  let avg=x=>x.reduce((s,v)=>s+v,0)/x.length
